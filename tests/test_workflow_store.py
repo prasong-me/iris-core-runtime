@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+import pytest
+
+from iris_core_runtime.workflow_store import WorkflowError, WorkflowStore, DECLARED_ARCHITECTURE
+
+
+@pytest.fixture
+def store(tmp_path):
+    value = WorkflowStore(f"sqlite:///{tmp_path / 'workflow.db'}", "test-user", allow_sqlite=True)
+    value.initialize()
+    return value
+
+
+def test_history_does_not_invent_eight_steps(store):
+    definition = store.read()
+    assert definition["status"] == "NOT_FOUND"
+    assert definition["architecture"]["workflow_eight_steps"]["status"] == "UNKNOWN_BLOCKED"
+    assert definition["architecture"]["workflow_eight_steps"]["steps"] == []
+    with pytest.raises(WorkflowError, match="EIGHT_SOURCE_BACKED"):
+        store.upsert(workflow_id="IRIS-USER-WORKFLOW", title="IRIS", steps=[],
+                     source="history-search", source_evidence="No exact 8-step definition found",
+                     user_confirmed=True)
+
+
+def valid_steps():
+    return [
+        {"name": f"User-defined step {n}", "goal": f"goal {n}", "scope": f"scope {n}",
+         "prerequisites": ["previous step complete"] if n > 1 else ["user task exists"],
+         "expected_output": f"output {n}", "decision_gate": f"gate {n}",
+         "next_step": n + 1 if n < 8 else "complete"}
+        for n in range(1, 9)
+    ]
+
+
+def test_versioned_workflow_sequential_execution_and_reopen(store, tmp_path):
+    created = store.upsert(workflow_id="user-workflow", title="User workflow", steps=valid_steps(),
+                           source="explicit-user-instruction", source_evidence="Eight ordered steps supplied by user",
+                           user_confirmed=True)
+    assert created["version"] == 1
+    activated = store.activate("user-workflow", 1, source="user", explicit_confirmation=True)
+    assert activated["status"] == "active"
+    run = store.start("user-workflow")
+    with pytest.raises(WorkflowError, match="OUT_OF_ORDER"):
+        store.advance(run["run_id"], 2, {"done": True}, source="runtime", prerequisites_met=True)
+    with pytest.raises(WorkflowError, match="PREREQUISITES"):
+        store.advance(run["run_id"], 1, {"done": True}, source="runtime", prerequisites_met=False)
+    result = store.advance(run["run_id"], 1, {"output": "one"}, source="runtime",
+                           prerequisites_met=True)
+    assert result["next_step"] == 2
+    reopened = WorkflowStore(f"sqlite:///{tmp_path / 'workflow.db'}", "test-user", allow_sqlite=True)
+    reopened.initialize()
+    events = reopened.run_events(run["run_id"])
+    assert [event["event_type"] for event in events] == ["run_started", "step_completed"]
+    assert events[-1]["step_no"] == 1
+
+
+def test_activation_requires_confirmation_and_order(store):
+    created = store.upsert(workflow_id="user-workflow", title="User workflow", steps=valid_steps(),
+                           source="user", source_evidence="user-supplied steps", user_confirmed=True)
+    with pytest.raises(WorkflowError, match="ACTIVATION_CONFIRMATION"):
+        store.activate("user-workflow", created["version"], source="runtime", explicit_confirmation=False)
+
+
+def test_workflow_owner_isolation(tmp_path):
+    path = f"sqlite:///{tmp_path / 'shared.db'}"
+    a = WorkflowStore(path, "a", allow_sqlite=True)
+    b = WorkflowStore(path, "b", allow_sqlite=True)
+    a.initialize()
+    b.initialize()
+    created = a.upsert(workflow_id="private", title="Private", steps=valid_steps(),
+                       source="user", source_evidence="user-authored", user_confirmed=True)
+    assert b.read("private")["status"] == "NOT_FOUND"
+    assert created["version"] == 1
+
+
+def test_skip_requires_reason(store):
+    created = store.upsert(workflow_id="user-workflow", title="User workflow", steps=valid_steps(),
+                           source="user", source_evidence="user-authored", user_confirmed=True)
+    store.activate("user-workflow", created["version"], source="user", explicit_confirmation=True)
+    run = store.start("user-workflow")
+    with pytest.raises(WorkflowError, match="SKIP_REQUIRES"):
+        store.advance(run["run_id"], 1, {}, source="user", prerequisites_met=True,
+                      explicit_skip=True, skip_reason=" ")

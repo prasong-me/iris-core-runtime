@@ -8,13 +8,14 @@ Persistent, user-scoped context memory exposed as an authenticated MCP Streamabl
 - `context_upsert`: create/update a user-confirmed context item with source, source evidence and update timestamp.
 - `context_search`: search only the authenticated user's records.
 - `context_delete`: permanently delete one item after explicit confirmation; deletion metadata remains in the append-only audit table.
+- `task_create/read/list/claim/complete/fail/cancel/recover_expired/events`: durable dependency-aware task execution with idempotency, capability/scope declarations, leases, bounded retries, timeout recovery, cancellation and append-only task lineage.
 - `GET /healthz`: health and storage persistence check.
 
 ## Storage and migrations
 
 Production storage is PostgreSQL. The service refuses to start its context store without a PostgreSQL `DATABASE_URL`; local SQLite is enabled only by tests through an explicit constructor flag. No primary data is stored in process memory or deployment filesystem.
 
-Schema migration: `migrations/001_user_context.sql`. The server also applies idempotent schema initialization at startup/first tool call.
+Schema migrations: `migrations/001_user_context.sql`, `migrations/002_workflow_runtime.sql`, and `migrations/003_task_runtime.sql`. The stores also apply idempotent schema initialization at startup/first tool call.
 
 Required environment variables (configure in Render Dashboard → Service → Environment):
 - `DATABASE_URL`: PostgreSQL connection string (secret; never commit it).
@@ -46,7 +47,7 @@ After connection, call `context_read` at the beginning of each new conversation.
 
 Categories: `stable_fact`, `preference`, `active_project`, `decision`, `dislike`.
 
-Every item stores `created_at`, `updated_at`, `source`, `source_evidence`, and `version`. User records are isolated by server-configured `IRIS_CONTEXT_USER_ID`. An append-only `context_audit` table records create/update/delete events.
+Every item stores `created_at`, `updated_at`, `source`, `source_evidence`, and `version`. User records are isolated by server-configured `IRIS_CONTEXT_USER_ID`. An append-only `context_audit` table records create/update/delete events. Task state is stored in `runtime_tasks`; dependencies are stored separately in `runtime_task_dependencies`; `runtime_task_events` preserves execution lineage and state transitions. Pending tasks survive process restart; expired worker leases are recovered through `task_recover_expired`.
 
 
 ### ChatGPT plan and invocation limitation

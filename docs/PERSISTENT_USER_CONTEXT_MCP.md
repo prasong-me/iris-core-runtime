@@ -40,7 +40,7 @@ MCP endpoint: `https://YOUR-SERVICE.onrender.com/mcp` (Streamable HTTP). Health:
 
 In ChatGPT, open Settings → Connectors (or Apps, depending on the client UI) → Create/Add custom connector, choose MCP / Streamable HTTP, and enter the deployed `/mcp` URL. Configure the bearer token as the connector's authorization credential. The exact availability of custom MCP connectors depends on the ChatGPT workspace/plan and client. Do not paste the token into a chat or repository.
 
-After connection, call `context_read` at the beginning of each new conversation. Save only facts the user explicitly confirms should be remembered. Never store passwords, tokens, API keys, private keys or other credentials. The server rejects common secret patterns.
+After connection, call `context_read` at the beginning of each new conversation. Save only facts the user explicitly confirms should be remembered. Never store passwords, tokens, API keys, private keys or other credentials. The server rejects common secret patterns (credentials are never stored). For other sensitive material, the caller must set both `sensitive_data=true` and `sensitive_storage_confirmed=true`; otherwise the write is rejected.
 
 ## Data model
 

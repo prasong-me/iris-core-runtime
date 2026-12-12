@@ -39,6 +39,8 @@ jobs:
         run: pytest -q src tests
       - name: Configure Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
         with:

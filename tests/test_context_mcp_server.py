@@ -37,7 +37,8 @@ def test_health_endpoint_reports_database_backing(monkeypatch):
 
     monkeypatch.setattr("iris_core_runtime.context_mcp_server._store", lambda: FakeStore())
     monkeypatch.setattr("iris_core_runtime.context_mcp_server._workflow_store", lambda: FakeStore())
+    monkeypatch.setattr("iris_core_runtime.context_mcp_server._task_store", lambda: FakeStore())
     client = TestClient(BearerAuthMiddleware(__import__("iris_core_runtime.context_mcp_server", fromlist=["app"]).app.app))
     response = client.get("/healthz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "storage": "postgres", "workflow_storage": "postgres", "persistent": True}
+    assert response.json() == {"status": "ok", "storage": "postgres", "workflow_storage": "postgres", "task_storage": "postgres", "persistent": True}

@@ -107,3 +107,30 @@ def test_recovered_flow2_has_eight_source_mapped_steps_and_stays_inactive(store)
     assert flow["steps"][-1]["expected_output"] == "Global cross-level project state synchronized in SMPE_IRIS_SYS_DB_01."
     with pytest.raises(WorkflowError, match="NOT_ACTIVE"):
         store.start("IRIS-FLOW-2-GLOBAL-CONTROLLER")
+
+
+def test_postgres_workflow_and_run_events_survive_store_recreation():
+    import os
+    import uuid
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured")
+    user_id = "workflow-ci-" + str(uuid.uuid4())
+    first = WorkflowStore(database_url, user_id)
+    first.initialize()
+    created = first.upsert(workflow_id="restart-test", title="PostgreSQL restart",
+                           steps=valid_steps(), source="automated-test",
+                           source_evidence="PostgreSQL persistence integration test",
+                           user_confirmed=True)
+    first.activate("restart-test", created["version"], source="automated-test",
+                   explicit_confirmation=True)
+    run = first.start("restart-test")
+    first.advance(run["run_id"], 1,
+                  {"output": "persisted", "evidence": ["ci:workflow-step-1"], "gate_passed": True},
+                  source="automated-test", prerequisites_met=True)
+    restarted = WorkflowStore(database_url, user_id)
+    restarted.initialize()
+    assert restarted.read("restart-test")["status"] == "active"
+    events = restarted.run_events(run["run_id"])
+    assert [event["event_type"] for event in events] == ["run_started", "step_completed"]
+    assert events[-1]["step_no"] == 1

@@ -301,7 +301,7 @@ class WorkflowStore:
 
     def run_events(self, run_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            run_key = uuid.UUID(run_id) if self.backend == "postgres" else run_id
+            run_key = str(run_id)
             rows=conn.execute(self._q("SELECT event_id,event_type,step_no,source,details,occurred_at FROM workflow_events WHERE run_id=? AND user_id=? ORDER BY occurred_at,event_id"),(run_key,self.user_id)).fetchall()
             names=["event_id","event_type","step_no","source","details","occurred_at"]
             return [dict(zip(names,row)) for row in rows]

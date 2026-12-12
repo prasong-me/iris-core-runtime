@@ -60,7 +60,11 @@
             <input id="api-token" type="password" placeholder="Enter IRIS_API_TOKEN" autocomplete="off">
             <small>Used for this page session only; never saved in browser storage.</small>
           </label>
-          <div class="field action-field"><span>Connection check</span><button class="button button-secondary" id="check-health" type="button">Check API health <span>↗</span></button><small>Calls GET /health without sending the token.</small></div>
+                    <label class="field">Scope ID
+            <input id="scope-id" type="text" value="default" placeholder="default" autocomplete="off">
+            <small>Isolates workspace &amp; evidence ledger per repo or window.</small>
+          </label>
+          <div class="field action-field"><span>Connection &amp; state</span><button class="button button-secondary" id="check-health" type="button">Check API health <span>↗</span></button><button class="button button-secondary" id="read-state" type="button">Read scope state <span>↓</span></button><small>Health uses GET /health; State uses GET /state/{scope_id}.</small></div>
         </div>
         <div class="inline-feedback" id="connection-feedback" role="status" aria-live="polite">Set the API URL, then check the connection.</div>
       </section>

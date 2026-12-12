@@ -92,7 +92,9 @@ def create_app():
                     conn.execute("SELECT 1")
                 else:
                     conn.execute("SELECT 1")
-            with workflow_store._connect() as conn:\n                conn.execute("SELECT 1")\n            return JSONResponse({"status": "ok", "storage": store.backend, "workflow_storage": workflow_store.backend, "persistent": store.backend == "postgres" and workflow_store.backend == "postgres"})
+            with workflow_store._connect() as conn:
+                conn.execute("SELECT 1")
+            return JSONResponse({"status": "ok", "storage": store.backend, "workflow_storage": workflow_store.backend, "persistent": store.backend == "postgres" and workflow_store.backend == "postgres"})
         except Exception as exc:
             return JSONResponse({"status": "error", "reason": type(exc).__name__}, status_code=503)
 

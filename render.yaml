@@ -9,3 +9,18 @@ services:
     envVars:
       - key: IRIS_API_TOKEN
         sync: false
+
+  - type: web
+    name: iris-context-mcp
+    runtime: python
+    branch: feat/mcp-control-plane-20261213
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m iris_core_runtime.context_mcp_server
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: IRIS_CONTEXT_USER_ID
+        sync: false
+      - key: IRIS_CONTEXT_MCP_TOKEN
+        sync: false

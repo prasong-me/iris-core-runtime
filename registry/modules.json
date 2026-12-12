@@ -1,0 +1,11 @@
+{
+  "registry_id": "iris.module-registry",
+  "schema_version": "1.0.0",
+  "policy": "fail_closed",
+  "expected_units": {
+    "working_units": 5,
+    "python_scripts": 61,
+    "total": 66
+  },
+  "modules": []
+}

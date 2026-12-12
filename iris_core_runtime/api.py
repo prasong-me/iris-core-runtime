@@ -53,6 +53,41 @@ def create_app(workspace: Path | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/registry")
+    async def registry_summary() -> dict[str, Any]:
+        registry_path = Path(os.getenv("IRIS_MODULE_REGISTRY", "registry/modules.json"))
+        try:
+            registry = __import__("json").loads(registry_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            registry = {"expected_units": {"working_units": 5, "python_scripts": 61, "total": 66}, "modules": []}
+        modules = registry.get("modules", [])
+        expected = registry.get("expected_units", {"working_units": 5, "python_scripts": 61, "total": 66})
+        return {
+            "registry_id": registry.get("registry_id", "UNKNOWN"),
+            "expected": expected,
+            "registered": len(modules),
+            "unregistered": max(0, int(expected.get("total", 66)) - len(modules)),
+            "identity_complete": len(modules) == int(expected.get("total", 66)),
+            "modules": modules,
+        }
+
+    @app.get("/modules/{module_id}")
+    async def inspect_module(module_id: str) -> dict[str, Any]:
+        if not module_id or len(module_id) > 64:
+            raise HTTPException(status_code=400, detail="Invalid module ID")
+        registry_path = Path(os.getenv("IRIS_MODULE_REGISTRY", "registry/modules.json"))
+        try:
+            registry = __import__("json").loads(registry_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Module registry not found")
+        for module in registry.get("modules", []):
+            if isinstance(module, dict) and module.get("module_id") == module_id:
+                required = ("module_id", "name", "meaning", "capabilities", "function", "input_contract",
+                            "output_contract", "dependencies", "interface", "state", "execution", "evidence")
+                missing = [key for key in required if key not in module]
+                return {"status": "OBSERVED" if not missing else "INCOMPLETE", "module": module, "missing_fields": missing}
+        raise HTTPException(status_code=404, detail="Module ID not registered")
+
     @app.post("/run", dependencies=[Depends(require_bearer)])
     async def run(request: RunRequest) -> dict[str, Any]:
         primary = request.primary_route or os.getenv("IRIS_PRIMARY_ROUTE")

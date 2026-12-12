@@ -97,3 +97,13 @@ def test_postgres_data_survives_store_recreation():
     assert restored["source"] == "automated-test"
     assert restored["updated_at"]
     restarted.delete(item["id"], source="automated-test-cleanup", explicit_confirmation=True)
+
+def test_sensitive_context_requires_separate_explicit_confirmation(store):
+    with pytest.raises(ContextStoreError, match="SENSITIVE_DATA_CONFIRMATION"):
+        store.upsert(category="stable_fact", title="Sensitive record", content="User explicitly labels this sensitive",
+                     source="user-request", source_evidence="User requested storage",
+                     user_confirmed=True, sensitive_data=True)
+    item = store.upsert(category="stable_fact", title="Sensitive record", content="User explicitly labels this sensitive",
+                        source="user-request", source_evidence="User requested storage",
+                        user_confirmed=True, sensitive_data=True, sensitive_storage_confirmed=True)
+    assert item["content"] == "User explicitly labels this sensitive"

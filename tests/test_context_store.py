@@ -59,3 +59,21 @@ def test_user_isolation(tmp_path):
     a.initialize(); a_item=a.upsert(category="decision",title="A",content="private to A",source="chat",source_evidence="A said it",user_confirmed=True)
     assert b.read_context()["count"] == 0
     assert b.get(a_item["id"]) is None
+
+def test_update_increments_version_and_refreshes_source(store):
+    item = sample(store)
+    updated = store.upsert(category="active_project", title="Project", content="IRIS context service",
+                           source="new-user-confirmation", source_evidence="User confirmed the project is active.",
+                           user_confirmed=True, item_id=item["id"])
+    assert updated["id"] == item["id"]
+    assert updated["version"] == 2
+    assert updated["source"] == "new-user-confirmation"
+    assert updated["updated_at"]
+
+
+def test_invalid_item_id_and_untrusted_category_type(store):
+    with pytest.raises(ContextStoreError, match="INVALID_ITEM_ID"):
+        store.upsert(category="decision", title="x", content="y", source="s", source_evidence="e",
+                     user_confirmed=True, item_id="not-a-uuid")
+    with pytest.raises(ContextStoreError, match="INVALID_CATEGORY"):
+        store.upsert(category=[], title="x", content="y", source="s", source_evidence="e", user_confirmed=True)

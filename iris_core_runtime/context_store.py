@@ -123,9 +123,12 @@ class ContextStore:
             )
 
     def upsert(self, *, category: str, title: str, content: str, source: str, source_evidence: str,
-               user_confirmed: bool, item_id: str | None = None) -> dict[str, Any]:
+               user_confirmed: bool, item_id: str | None = None, sensitive_data: bool = False,
+               sensitive_storage_confirmed: bool = False) -> dict[str, Any]:
         if user_confirmed is not True:
             raise ContextStoreError("EXPLICIT_USER_CONFIRMATION_REQUIRED")
+        if sensitive_data and sensitive_storage_confirmed is not True:
+            raise ContextStoreError("EXPLICIT_SENSITIVE_DATA_CONFIRMATION_REQUIRED")
         if not isinstance(category, str) or category not in CATEGORIES:
             raise ContextStoreError("INVALID_CATEGORY")
         title = self._validate_text(title, "title", 240)

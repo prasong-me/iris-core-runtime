@@ -10,8 +10,8 @@ from typing import Any
 
 CATEGORIES = {"stable_fact", "preference", "active_project", "decision", "dislike"}
 SENSITIVE_PATTERNS = [
-    re.compile(r"(?i)\\b(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)\\s*[:=]\\s*[^\\s,;]+"),
-    re.compile(r"(?i)\\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._~-]{16,})\\b"),
+    re.compile(r"(?i)\b(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)\s*[:=]\s*[^\s,;]+"),
+    re.compile(r"(?i)\b(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._~-]{16,})\b"),
     re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
 ]
 
@@ -136,7 +136,7 @@ class ContextStore:
         now = datetime.now(timezone.utc)
         with self._connect() as conn:
             if self.backend == "postgres":
-                row = conn.execute("SELECT created_at FROM context_items WHERE id=%s AND user_id=%s", (item_id, self.user_id)).fetchone()
+                row = conn.execute("SELECT created_at, version FROM context_items WHERE id=%s AND user_id=%s", (item_id, self.user_id)).fetchone()
                 if row:
                     conn.execute("""UPDATE context_items SET category=%s,title=%s,content=%s,source=%s,
                         source_evidence=%s,updated_at=%s,version=version+1 WHERE id=%s AND user_id=%s""",
@@ -148,7 +148,7 @@ class ContextStore:
                         (item_id,self.user_id,category,title,content,source,source_evidence,now,now))
                     action = "created"
             else:
-                row = conn.execute("SELECT created_at FROM context_items WHERE id=? AND user_id=?", (item_id,self.user_id)).fetchone()
+                row = conn.execute("SELECT created_at, version FROM context_items WHERE id=? AND user_id=?", (item_id,self.user_id)).fetchone()
                 if row:
                     conn.execute("""UPDATE context_items SET category=?,title=?,content=?,source=?,source_evidence=?,
                         updated_at=?,version=version+1 WHERE id=? AND user_id=?""",
@@ -160,7 +160,14 @@ class ContextStore:
                         (item_id,self.user_id,category,title,content,source,source_evidence,now.isoformat(),now.isoformat()))
                     action = "created"
             self._audit(conn,item_id,action,source,category)
-            return self.get(item_id)
+            created_at = row[0] if row else (now if self.backend == "postgres" else now.isoformat())
+            return {
+                "id": item_id, "user_id": self.user_id, "category": category,
+                "title": title, "content": content, "source": source,
+                "source_evidence": source_evidence,
+                "created_at": created_at, "updated_at": now if self.backend == "postgres" else now.isoformat(),
+                "version": (int(row[1]) + 1) if row else 1,
+            }
 
     def get(self, item_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

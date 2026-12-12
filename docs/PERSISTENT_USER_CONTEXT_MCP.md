@@ -1,0 +1,49 @@
+# IRIS Persistent User Context MCP
+
+Persistent, user-scoped context memory exposed as an authenticated MCP Streamable HTTP server.
+
+## Capabilities
+
+- `context_read`: read saved context grouped into stable facts, preferences, active projects, decisions and dislikes. Call when a new chat starts.
+- `context_upsert`: create/update a user-confirmed context item with source, source evidence and update timestamp.
+- `context_search`: search only the authenticated user's records.
+- `context_delete`: permanently delete one item after explicit confirmation; deletion metadata remains in the append-only audit table.
+- `GET /healthz`: health and storage persistence check.
+
+## Storage and migrations
+
+Production storage is PostgreSQL. The service refuses to start its context store without a PostgreSQL `DATABASE_URL`; local SQLite is enabled only by tests through an explicit constructor flag. No primary data is stored in process memory or deployment filesystem.
+
+Schema migration: `migrations/001_user_context.sql`. The server also applies idempotent schema initialization at startup/first tool call.
+
+Required environment variables (configure in Render Dashboard → Service → Environment):
+- `DATABASE_URL`: PostgreSQL connection string (secret; never commit it).
+- `IRIS_CONTEXT_USER_ID`: stable owner scope for this single-user service.
+- `IRIS_CONTEXT_MCP_TOKEN`: random bearer token, at least 32 characters. Store as a Render secret.
+Optional:
+- `IRIS_MCP_HOST` (default `0.0.0.0`).
+- `PORT` (provided by Render; local default 8001).
+
+## Run locally
+
+```bash
+python -m pip install -r requirements.txt
+export DATABASE_URL='postgresql://…'
+export IRIS_CONTEXT_USER_ID='primary-user'
+export IRIS_CONTEXT_MCP_TOKEN='use-a-random-secret-of-at-least-32-characters'
+python -m iris_core_runtime.context_mcp_server
+```
+
+MCP endpoint: `https://YOUR-SERVICE.onrender.com/mcp` (Streamable HTTP). Health: `/healthz`.
+
+## Connect ChatGPT
+
+In ChatGPT, open Settings → Connectors (or Apps, depending on the client UI) → Create/Add custom connector, choose MCP / Streamable HTTP, and enter the deployed `/mcp` URL. Configure the bearer token as the connector's authorization credential. The exact availability of custom MCP connectors depends on the ChatGPT workspace/plan and client. Do not paste the token into a chat or repository.
+
+After connection, call `context_read` at the beginning of each new conversation. Save only facts the user explicitly confirms should be remembered. Never store passwords, tokens, API keys, private keys or other credentials. The server rejects common secret patterns.
+
+## Data model
+
+Categories: `stable_fact`, `preference`, `active_project`, `decision`, `dislike`.
+
+Every item stores `created_at`, `updated_at`, `source`, `source_evidence`, and `version`. User records are isolated by server-configured `IRIS_CONTEXT_USER_ID`. An append-only `context_audit` table records create/update/delete events.

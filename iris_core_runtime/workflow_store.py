@@ -128,6 +128,23 @@ class WorkflowStore:
                     conn.execute(statement)
             existing = conn.execute(self._q("SELECT 1 FROM workflow_definitions WHERE workflow_id=? AND user_id=? LIMIT 1"),
                                     ("IRIS-USER-WORKFLOW", self.user_id)).fetchone()
+            flow2_exists = conn.execute(self._q("SELECT 1 FROM workflow_definitions WHERE workflow_id=? AND user_id=? LIMIT 1"),
+                                         ("IRIS-FLOW-2-GLOBAL-CONTROLLER", self.user_id)).fetchone()
+            if not flow2_exists:
+                conn.execute(self._q("""INSERT INTO workflow_definitions(
+                    workflow_id,user_id,version,title,status,architecture_json,expected_steps,source,source_evidence,created_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?)"""), (
+                    "IRIS-FLOW-2-GLOBAL-CONTROLLER", self.user_id, 1,
+                    "SMPE/IRIS Phase 3 — Global Controller Dispatch & State Synchronization",
+                    "declared_unverified", json.dumps(DECLARED_ARCHITECTURE, ensure_ascii=False), 8,
+                    "IRIS Component & Adapter Register.md, review date 2026-11-30, Section 3",
+                    "Source lines 152 and 210-217 define FLOW_2 as 8 steps for global-controller dispatch/state synchronization, using ADAPTER_02 through ADAPTER_09. Each step has the same incoming level-boundary condition and failure isolation at the originating level. The document states this is a document-level mapping, not proof of live runtime execution. Nine Phase 3 architect decisions remain open (Section 4).",
+                    _now()
+                ))
+                for step_no, step in enumerate(FLOW2_STEPS, 1):
+                    conn.execute(self._q("INSERT INTO workflow_steps(workflow_id,user_id,version,step_no,step_json) VALUES(?,?,?,?,?)"),
+                                 ("IRIS-FLOW-2-GLOBAL-CONTROLLER", self.user_id, 1, step_no,
+                                  json.dumps(step, ensure_ascii=False)))
             if not existing:
                 conn.execute(self._q("""INSERT INTO workflow_definitions(
                     workflow_id,user_id,version,title,status,architecture_json,expected_steps,source,source_evidence,created_at

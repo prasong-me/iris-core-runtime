@@ -86,12 +86,13 @@ def create_app():
     async def health(_request):
         try:
             store = _store()
+            workflow_store = _workflow_store()
             with store._connect() as conn:
                 if store.backend == "postgres":
                     conn.execute("SELECT 1")
                 else:
                     conn.execute("SELECT 1")
-            return JSONResponse({"status": "ok", "storage": store.backend, "persistent": store.backend == "postgres"})
+            with workflow_store._connect() as conn:\n                conn.execute("SELECT 1")\n            return JSONResponse({"status": "ok", "storage": store.backend, "workflow_storage": workflow_store.backend, "persistent": store.backend == "postgres" and workflow_store.backend == "postgres"})
         except Exception as exc:
             return JSONResponse({"status": "error", "reason": type(exc).__name__}, status_code=503)
 

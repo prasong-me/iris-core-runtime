@@ -16,8 +16,9 @@ def test_history_does_not_invent_eight_steps(store):
     definition = store.read()
     assert definition["status"] == "blocked_missing_source"
     assert definition["version"] == 0
-    assert definition["architecture"]["workflow_eight_steps"]["status"] == "UNKNOWN_BLOCKED"
-    assert definition["architecture"]["workflow_eight_steps"]["steps"] == []
+    assert definition["architecture"]["workflow_eight_steps"]["status"] == "DECLARED_NOT_VERIFIED"
+    assert definition["architecture"]["general_user_workflow_eight_steps"]["status"] == "UNKNOWN_BLOCKED"
+    assert definition["architecture"]["general_user_workflow_eight_steps"]["steps"] == []
     with pytest.raises(WorkflowError, match="EIGHT_SOURCE_BACKED"):
         store.upsert(workflow_id="IRIS-USER-WORKFLOW", title="IRIS", steps=[],
                      source="history-search", source_evidence="No exact 8-step definition found",

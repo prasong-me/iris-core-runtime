@@ -45,7 +45,7 @@ def test_versioned_workflow_sequential_execution_and_reopen(store, tmp_path):
         store.advance(run["run_id"], 2, {"done": True}, source="runtime", prerequisites_met=True)
     with pytest.raises(WorkflowError, match="PREREQUISITES"):
         store.advance(run["run_id"], 1, {"done": True}, source="runtime", prerequisites_met=False)
-    result = store.advance(run["run_id"], 1, {"output": "one"}, source="runtime",
+    result = store.advance(run["run_id"], 1, {"output": "one", "evidence": ["source://step-1"], "gate_passed": True}, source="runtime",
                            prerequisites_met=True)
     assert result["next_step"] == 2
     reopened = WorkflowStore(f"sqlite:///{tmp_path / 'workflow.db'}", "test-user", allow_sqlite=True)
@@ -82,3 +82,12 @@ def test_skip_requires_reason(store):
     with pytest.raises(WorkflowError, match="SKIP_REQUIRES"):
         store.advance(run["run_id"], 1, {}, source="user", prerequisites_met=True,
                       explicit_skip=True, skip_reason=" ")
+
+
+def test_step_requires_output_evidence_and_gate(store):
+    created = store.upsert(workflow_id="user-workflow", title="User workflow", steps=valid_steps(),
+                           source="user", source_evidence="user-authored", user_confirmed=True)
+    store.activate("user-workflow", created["version"], source="user", explicit_confirmation=True)
+    run = store.start("user-workflow")
+    with pytest.raises(WorkflowError, match="OUTPUT_EVIDENCE_AND_GATE"):
+        store.advance(run["run_id"], 1, {"output": "present"}, source="runtime", prerequisites_met=True)

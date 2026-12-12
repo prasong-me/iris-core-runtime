@@ -111,3 +111,69 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+from .workflow_store import WorkflowStore, WorkflowError
+
+_workflows: WorkflowStore | None = None
+
+
+def _workflow_store() -> WorkflowStore:
+    global _workflows
+    if _workflows is None:
+        _workflows = WorkflowStore()
+        _workflows.initialize()
+    return _workflows
+
+
+def _workflow_result(operation):
+    try:
+        return {"status": "ok", "result": operation()}
+    except WorkflowError as exc:
+        return {"status": "blocked", "reason": str(exc)}
+
+
+@mcp.tool()
+def workflow_read(workflow_id: str = "IRIS-USER-WORKFLOW") -> dict[str, Any]:
+    """Read the latest version of the user's workflow and the evidence state of its architecture and steps."""
+    return _workflow_result(lambda: _workflow_store().read(workflow_id))
+
+
+@mcp.tool()
+def workflow_upsert(workflow_id: str, title: str, steps: list[dict[str, Any]], source: str,
+                    source_evidence: str, user_confirmed: bool) -> dict[str, Any]:
+    """Create a new immutable workflow version from exactly eight fully specified, source-backed, user-confirmed ordered steps."""
+    return _workflow_result(lambda: _workflow_store().upsert(
+        workflow_id=workflow_id, title=title, steps=steps, source=source,
+        source_evidence=source_evidence, user_confirmed=user_confirmed))
+
+
+@mcp.tool()
+def workflow_activate(workflow_id: str, version: int, source: str,
+                      explicit_confirmation: bool) -> dict[str, Any]:
+    """Activate a complete eight-step workflow version only after explicit user confirmation."""
+    return _workflow_result(lambda: _workflow_store().activate(
+        workflow_id, version, source=source, explicit_confirmation=explicit_confirmation))
+
+
+@mcp.tool()
+def workflow_start(workflow_id: str = "IRIS-USER-WORKFLOW",
+                   source: str = "user-command") -> dict[str, Any]:
+    """Start only an explicitly activated, complete, ordered eight-step workflow."""
+    return _workflow_result(lambda: _workflow_store().start(workflow_id, source=source))
+
+
+@mcp.tool()
+def workflow_advance(run_id: str, step_no: int, result: dict[str, Any], source: str,
+                     prerequisites_met: bool, explicit_skip: bool = False,
+                     skip_reason: str | None = None) -> dict[str, Any]:
+    """Advance only the current step after its prerequisites are met. An explicit skip requires a reason and is audited."""
+    return _workflow_result(lambda: _workflow_store().advance(
+        run_id, step_no, result, source=source, prerequisites_met=prerequisites_met,
+        explicit_skip=explicit_skip, skip_reason=skip_reason))
+
+
+@mcp.tool()
+def workflow_run_events(run_id: str) -> dict[str, Any]:
+    """Read the append-only event history for one workflow run."""
+    return _workflow_result(lambda: _workflow_store().run_events(run_id))

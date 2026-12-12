@@ -11,9 +11,10 @@ class SuccessRunner(RouteRunner):
         return RouteResult(spec.route_id, True, output={"accepted": payload})
 
 
-def request_body():
+def request_body(scope_id: str = "default", evidence_id: str = "api-test-001"):
     return {
-        "evidence_id": "api-test-001",
+        "scope_id": scope_id,
+        "evidence_id": evidence_id,
         "payload": {"message": "hello"},
         "two_tier_mode": True,
         "primary_route": "primary",
@@ -26,21 +27,60 @@ def request_body():
     }
 
 
-def test_health():
-    client = TestClient(create_app(Path("/tmp/iris-api-health")))
+def test_health(tmp_path):
+    client = TestClient(create_app(tmp_path))
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
-def test_run_success(monkeypatch, tmp_path):
+def test_console_root_serves_html(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "IRIS Core Runtime" in response.text
+
+
+def test_run_success_and_scope_state(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
     monkeypatch.setattr("iris_core_runtime.controller.RUNNERS", {"python_callable": SuccessRunner()})
     client = TestClient(create_app(tmp_path))
-    response = client.post("/run", headers={"Authorization": "Bearer test-secret"}, json=request_body())
+    response = client.post(
+        "/run",
+        headers={"Authorization": "Bearer test-secret"},
+        json=request_body(scope_id="repo-alpha", evidence_id="ev-001"),
+    )
     assert response.status_code == 200, response.text
-    assert response.json()["success"] is True
-    assert response.json()["selected_route"] == "primary"
+    data = response.json()
+    assert data["success"] is True
+    assert data["scope_id"] == "repo-alpha"
+    assert data["selected_route"] == "primary"
+
+    state = client.get("/state/repo-alpha", headers={"Authorization": "Bearer test-secret"})
+    assert state.status_code == 200, state.text
+    state_json = state.json()
+    assert state_json["exists"] is True
+    assert state_json["ledger"]["valid"] is True
+    assert state_json["ledger"]["entries"] >= 1
+
+
+def test_run_invalid_scope_rejected(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    for bad_scope in ("../escape", "..", "a/b", ".hidden"):
+        response = client.post(
+            "/run",
+            headers={"Authorization": "Bearer test-secret"},
+            json=request_body(scope_id=bad_scope),
+        )
+        assert response.status_code == 422
+
+
+def test_state_requires_bearer_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    response = client.get("/state/default")
+    assert response.status_code == 401
 
 
 def test_run_missing_routes_fails_closed(monkeypatch, tmp_path):

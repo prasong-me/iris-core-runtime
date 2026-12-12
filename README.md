@@ -41,3 +41,5 @@ A public Render URL has **not yet been confirmed**. No production API deployment
 ## Persistent user context MCP
 
 See [docs/PERSISTENT_USER_CONTEXT_MCP.md](docs/PERSISTENT_USER_CONTEXT_MCP.md) for the PostgreSQL-backed context service, authenticated Streamable HTTP endpoint, tools, environment variables, and ChatGPT connection instructions.
+
+PostgreSQL restart persistence is exercised in CI using an ephemeral PostgreSQL service; production uses the configured managed `DATABASE_URL`.

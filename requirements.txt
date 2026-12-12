@@ -4,3 +4,4 @@ pydantic
 pytest
 httpx
 mcp>=1.0,<2
+psycopg[binary]>=3.2,<4

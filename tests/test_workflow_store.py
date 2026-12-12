@@ -42,7 +42,7 @@ def test_versioned_workflow_sequential_execution_and_reopen(store, tmp_path):
     assert activated["status"] == "active"
     run = store.start("user-workflow")
     with pytest.raises(WorkflowError, match="OUT_OF_ORDER"):
-        store.advance(run["run_id"], 2, {"done": True}, source="runtime", prerequisites_met=True)
+        store.advance(run["run_id"], 2, {"output": "two", "evidence": ["source://step-2"], "gate_passed": True}, source="runtime", prerequisites_met=True)
     with pytest.raises(WorkflowError, match="PREREQUISITES"):
         store.advance(run["run_id"], 1, {"done": True}, source="runtime", prerequisites_met=False)
     result = store.advance(run["run_id"], 1, {"output": "one", "evidence": ["source://step-1"], "gate_passed": True}, source="runtime",

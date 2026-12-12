@@ -3,3 +3,4 @@ uvicorn[standard]
 pydantic
 pytest
 httpx
+mcp>=1.0,<2

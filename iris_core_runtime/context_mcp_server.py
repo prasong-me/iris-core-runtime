@@ -137,7 +137,7 @@ def _workflow_result(operation):
 
 
 @mcp.tool()
-def workflow_read(workflow_id: str = "IRIS-USER-WORKFLOW") -> dict[str, Any]:
+def workflow_read(workflow_id: str = "IRIS-FLOW-2-GLOBAL-CONTROLLER") -> dict[str, Any]:
     """Read the latest version of the user's workflow and the evidence state of its architecture and steps."""
     return _workflow_result(lambda: _workflow_store().read(workflow_id))
 

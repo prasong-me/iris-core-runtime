@@ -134,3 +134,17 @@ def test_postgres_workflow_and_run_events_survive_store_recreation():
     events = restarted.run_events(run["run_id"])
     assert [event["event_type"] for event in events] == ["run_started", "step_completed"]
     assert events[-1]["step_no"] == 1
+
+
+def test_explicit_skip_is_reasoned_and_audited(store):
+    created = store.upsert(workflow_id="user-workflow", title="User workflow", steps=valid_steps(),
+                           source="user", source_evidence="user-authored", user_confirmed=True)
+    store.activate("user-workflow", created["version"], source="user", explicit_confirmation=True)
+    run = store.start("user-workflow")
+    result = store.advance(run["run_id"], 1, {"reason": "not applicable"}, source="explicit-user-override",
+                           prerequisites_met=True, explicit_skip=True,
+                           skip_reason="User explicitly authorized this step to be skipped.")
+    assert result["next_step"] == 2
+    events = store.run_events(run["run_id"])
+    assert events[-1]["event_type"] == "step_skipped"
+    assert "explicitly authorized" in events[-1]["details"]

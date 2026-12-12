@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1020">
+<title>IRIS · GitHub Pages Bootstrap</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--line:#293a56;--text:#edf3ff;--muted:#91a1bc;--cyan:#6ce5dc;--green:#72e0ac;--red:#ff858f}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 75% 0,#1b3150 0,transparent 40%),var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:24px}
+main{width:min(760px,100%)}.brand{font:700 12px ui-monospace,monospace;letter-spacing:2px;color:var(--cyan)}h1{font-size:clamp(27px,5vw,40px);line-height:1.1;margin:12px 0}p{color:var(--muted)}.panel{margin-top:22px;padding:24px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,#14213a,#101829);box-shadow:0 20px 60px #0004}
+label{display:block;font-weight:650;margin:18px 0 8px}input{width:100%;padding:14px;border:1px solid #354b6a;border-radius:8px;background:#080f1c;color:var(--text);font:14px ui-monospace,monospace}input:focus{outline:2px solid #6ce5dc66;border-color:var(--cyan)}small{display:block;color:var(--muted);margin-top:7px}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}button{border:0;border-radius:8px;padding:12px 16px;font-weight:700;cursor:pointer}.primary{background:linear-gradient(100deg,#65ded5,#8ca0ff);color:#081426}.secondary{background:#1c2c45;color:#dceaff;border:1px solid #354b6a}button:disabled{opacity:.5;cursor:wait}.notice{border:1px solid #66552e;background:#292313;color:#f5d99c;padding:12px;border-radius:8px;font-size:13px}.status{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#091321;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;min-height:90px}.status.ok{border-color:#285b4d;color:var(--green)}.status.err{border-color:#633743;color:var(--red)}.steps{display:grid;gap:8px;margin-top:14px;color:var(--muted);font-size:13px}.steps b{color:var(--text)}.foot{margin-top:18px;font-size:12px;color:#7185a5}
+</style></head>
+<body><main>
+<div class="brand">IRIS / CONTROL PLANE / BOOTSTRAP</div><h1>GitHub Pages authorization</h1>
+<p>เตรียมสิทธิ์สำหรับ <b>prasong-me/iris-core-runtime</b> โดยไม่เผยแพร่หน้าเว็บในขั้นตอนตรวจสอบ</p>
+<section class="panel">
+<div class="notice"><b>ความปลอดภัย:</b> Token จะถูกใช้จากเบราว์เซอร์นี้เรียก api.github.com โดยตรง ไม่ส่งไปยัง IRIS, ChatGPT หรือเซิร์ฟเวอร์อื่น และไม่บันทึกลง storage, cookie หรือ URL ปิดหน้านี้หรือกด Clear เพื่อล้างค่า</div>
+<label for="github-token">GitHub Personal Access Token</label>
+<input id="github-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_… หรือ ghp_…">
+<small>Fine-grained PAT: จำกัด Repository access ไปยัง iris-core-runtime และกำหนด Pages: Read and write, Administration: Read and write, Actions: Read and write (สำหรับสั่ง Workflow)</small>
+<div class="row"><button class="secondary" id="check" type="button">ตรวจสอบ Token และสิทธิ์</button><button class="primary" id="enable" type="button" disabled>เปิด Pages และสั่ง Workflow</button><button class="secondary" id="clear" type="button">Clear Token</button></div>
+<div class="steps"><div>1. <b>ตรวจสอบ</b> ตัวตนและสิทธิ์ repository โดยไม่แก้ไขข้อมูล</div><div>2. <b>เปิด Pages</b> ด้วย build type = workflow เมื่อกดปุ่มดำเนินการ</div><div>3. <b>สั่ง Workflow</b> เพื่อเผยแพร่หน้าเว็บเมื่อกดปุ่มดำเนินการและยืนยัน</div></div>
+<pre id="status" class="status" role="status" aria-live="polite">สถานะ: ยังไม่ได้ตรวจสอบ Token
+Repository: prasong-me/iris-core-runtime
+Pages: ยังไม่เปลี่ยนแปลง</pre>
+</section><p class="foot">Bootstrap only · No token persistence · No automatic deployment · Target branch: main</p>
+</main>
+<script>
+(() => {
+'use strict';
+const OWNER='prasong-me', REPO='iris-core-runtime', API_VERSION='2022-11-28';
+const tokenEl=document.getElementById('github-token'), checkBtn=document.getElementById('check'), enableBtn=document.getElementById('enable'), clearBtn=document.getElementById('clear'), statusEl=document.getElementById('status');
+let verified=false, busy=false;
+function status(message,kind=''){statusEl.textContent=message;statusEl.className='status'+(kind?' '+kind:'');}
+function token(){const value=tokenEl.value.trim();if(!value)throw new Error('กรุณาใส่ GitHub Token');return value;}
+async function github(path,method='GET',body){
+ const headers={'Accept':'application/vnd.github+json','Authorization':'Bearer '+token(),'X-GitHub-Api-Version':API_VERSION};
+ if(body!==undefined)headers['Content-Type']='application/json';
+ const response=await fetch('https://api.github.com'+path,{method,headers,...(body!==undefined?{body:JSON.stringify(body)}:{})});
+ const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{};}catch{data={message:raw||response.statusText};}
+ if(!response.ok){const error=new Error('GitHub API '+response.status+': '+(data.message||response.statusText));error.status=response.status;throw error;}
+ return {status:response.status,data};
+}
+function setBusy(value){busy=value;checkBtn.disabled=value;enableBtn.disabled=value||!verified;clearBtn.disabled=value;}
+async function checkAccess(){
+ if(busy)return;setBusy(true);verified=false;enableBtn.disabled=true;status('Checking GitHub identity and repository access…');
+ try{
+  const [user,repo]=await Promise.all([github('/user'),github('/repos/'+OWNER+'/'+REPO)]);
+  if((repo.data.full_name||'').toLowerCase()!==(OWNER+'/'+REPO).toLowerCase())throw new Error('Repository identity mismatch; stopped.');
+  const pages=await github('/repos/'+OWNER+'/'+REPO+'/pages').catch(error=>{if(error.status===404)return{status:404,data:null};throw error;});
+  verified=true;enableBtn.disabled=false;const p=repo.data.permissions||{};
+  status(['CHECK PASSED','Authenticated as: '+user.data.login,'Repository: '+repo.data.full_name,'Repository admin: '+(p.admin===true?'yes':'no / not reported'),'Push: '+(p.push===true?'yes':'no / not reported'),'Pages: '+(pages.status===404?'not enabled':'already configured'),'','ยังไม่มีการเปลี่ยนแปลงใด ๆ บน Repository','กด “เปิด Pages และสั่ง Workflow” เมื่อต้องการดำเนินการจริง'].join('\n'),'ok');
+ }catch(error){verified=false;enableBtn.disabled=true;status(error.message+'\n\nตรวจสอบ Token, repository access และสิทธิ์ Pages/Administration อีกครั้ง','err');}
+ finally{setBusy(false);}
+}
+async function enablePages(){
+ if(busy||!verified)return;
+ if(!window.confirm('ยืนยันเปิด GitHub Pages และสั่ง Workflow deploy สำหรับ prasong-me/iris-core-runtime หรือไม่? การดำเนินการนี้จะทำให้หน้าเว็บออนไลน์เมื่อ Workflow ผ่าน'))return;
+ setBusy(true);status('Applying GitHub Pages configuration…');
+ try{
+  try{await github('/repos/'+OWNER+'/'+REPO+'/pages');await github('/repos/'+OWNER+'/'+REPO+'/pages','PUT',{build_type:'workflow'});status('Pages configuration updated. Dispatching workflow…');}
+  catch(error){if(error.status!==404)throw error;await github('/repos/'+OWNER+'/'+REPO+'/pages','POST',{build_type:'workflow'});status('Pages site created. Dispatching workflow…');}
+  await github('/repos/'+OWNER+'/'+REPO+'/actions/workflows/pages.yml/dispatches','POST',{ref:'main'});
+  const readback=await github('/repos/'+OWNER+'/'+REPO+'/pages');
+  status(['REQUESTS ACCEPTED','Repository: '+OWNER+'/'+REPO,'Pages build type: '+(readback.data.build_type||'workflow'),'Site URL: '+(readback.data.html_url||'pending GitHub Pages build'),'Workflow dispatch: accepted','','ยืนยันการตั้งค่าและรับคำสั่ง Workflow แล้ว ต้องตรวจสอบ GitHub Actions จนจบก่อนถือว่าเผยแพร่สำเร็จ'].join('\n'),'ok');
+ }catch(error){status(error.message+'\n\nPages/Administration write และ Actions write อาจยังไม่ครบ หรือมีนโยบายระดับองค์กรบล็อกการดำเนินการ','err');}
+ finally{setBusy(false);}
+}
+checkBtn.addEventListener('click',checkAccess);enableBtn.addEventListener('click',enablePages);
+clearBtn.addEventListener('click',()=>{tokenEl.value='';verified=false;enableBtn.disabled=true;status('Token cleared from this page session. No repository changes were made.');});
+tokenEl.addEventListener('input',()=>{verified=false;enableBtn.disabled=true;});
+window.addEventListener('pagehide',()=>{tokenEl.value='';});
+})();
+</script></body></html>

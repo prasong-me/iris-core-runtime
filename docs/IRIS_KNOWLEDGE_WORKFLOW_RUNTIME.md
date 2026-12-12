@@ -4,13 +4,24 @@ This repository provides a PostgreSQL-backed, user-scoped context MCP service an
 
 ## Current evidence boundary
 
-The history search found two declared five-layer architecture variants:
+The recovered sources contain two five-layer architecture variants:
 1. Central Control / AI Processing / Data Network / AI–Network Boundary / Independent Node Execution (user-authored discussion, 2026-11-27).
 2. Locked Core / Data Network identity and gates / Step1 Queue and Workers / Connectors and Tools / Lifecycle Envelope and non-core lanes (user-provided IRIS Blueprint v3, 2026-11-29; DECLARED_NOT_VERIFIED).
 
-The history also found eight architecture components: Locked Core, IRIS Call Layer, Lifecycle Envelope, Execution, Data Network, Queue, Connector, Parallel Lane. They are not an ordered eight-step workflow.
+The recovered Library source `IRIS Component & Adapter Register.md` (review date 2026-11-30, Section 3) defines `FLOW_2` as exactly eight global-controller dispatch/state-synchronization steps, mapped to `ADAPTER_02` through `ADAPTER_09` (source lines 152 and 210–217). These steps are stored as workflow `IRIS-FLOW-2-GLOBAL-CONTROLLER`, version 1, status `declared_unverified`. The source explicitly says this is a document-level mapping, not proof of live execution. Nine Phase 3 architect decisions remain open (Section 4); the workflow is not activated by default.
 
-**No direct user-authored ordered eight-step workflow definition was found in accessible history.** Therefore the default IRIS workflow remains blocked and cannot be started. The runtime does not infer steps from the component list or L0-L5 sweep.
+The eight architecture components (Locked Core, IRIS Call Layer, Lifecycle Envelope, Execution, Data Network, Queue, Connector, Parallel Lane) remain a separate taxonomy and are not substituted for FLOW_2.
+
+The same Lifecycle & Contract Register (review date 2026-11-30) distinguishes other IRIS processes that must not be collapsed into FLOW_2:
+- Fixed IRIS Work Cycle: 10 steps — Input Contract → Required Data Selection → Temporary Workspace → Current Work → Result → Gate → Stamp & Persist → Verified Output → Cleanup Workspace → Failed.
+- Development / Assembly Cycle: 3 steps — Build Normal System → Modularize → Assembly.
+- IRIS Controller v0.6.5: 5 steps — Concept → Design → Actual Work → Result → Verification; each uses Check → Do → Verify.
+- Integrated workflow v0.1: 4 stages — Discover → Plan/Design → Build → Run/Connect; v0.2 adds a fifth verification stage.
+- IRIS Step 1 plugin workflow: 7 stages — Perceive → Plan → Validate → Execute → Verify → Audit → Deliver.
+- SMPE/IRIS Phase 3: FLOW_1 has 49 primary progression steps; FLOW_2 has the 8 global-controller dispatch/state-sync steps.
+- Level 2 separately has 7 fixed internal cycles; Levels 3–7 are parameterized.
+
+The default general-purpose `IRIS-USER-WORKFLOW` remains `blocked_missing_source`; FLOW_2 is available as a recovered, versioned reference workflow but cannot start until explicitly activated.
 
 ## Persistent storage
 
@@ -36,7 +47,7 @@ Context tools:
 - `context_delete` — delete one item after explicit confirmation; append audit record.
 
 Workflow tools:
-- `workflow_read` — read latest version and evidence state.
+- `workflow_read` — read latest version and evidence state; defaults to the recovered FLOW_2 sequence.
 - `workflow_upsert` — create a new version from exactly eight fully specified, user-confirmed steps.
 - `workflow_activate` — explicitly activate a complete eight-step version.
 - `workflow_start` — start only an active workflow.

@@ -17,7 +17,7 @@ label{display:block;font-weight:650;margin:18px 0 8px}input{width:100%;padding:1
 <label for="github-token">GitHub Personal Access Token</label>
 <input id="github-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_… หรือ ghp_…">
 <small>Fine-grained PAT: จำกัด Repository access ไปยัง iris-core-runtime และกำหนด Pages: Read and write, Administration: Read and write, Actions: Read and write (สำหรับสั่ง Workflow)</small>
-<div class="row"><button class="secondary" id="check" type="button">ตรวจสอบ Token และการเข้าถึง</button><button class="primary" id="enable" type="button" disabled>เปิด Pages และสั่ง Workflow</button><button class="secondary" id="clear" type="button">Clear Token</button></div>
+<div class="row"><button class="secondary" id="check" type="button">ตรวจสอบ Token และการเข้าถึง</button><button class="primary" id="enable" type="button">เปิด Pages และสั่ง Workflow</button><button class="secondary" id="clear" type="button">Clear Token</button></div>
 <div class="steps"><div>1. <b>ตรวจสอบ</b> ตัวตนและสิทธิ์ repository โดยไม่แก้ไขข้อมูล</div><div>2. <b>เปิด Pages</b> ด้วย build type = workflow เมื่อกดปุ่มดำเนินการ</div><div>3. <b>สั่ง Workflow</b> เพื่อเผยแพร่หน้าเว็บเมื่อกดปุ่มดำเนินการและยืนยัน</div></div>
 <pre id="status" class="status" role="status" aria-live="polite">สถานะ: ยังไม่ได้ตรวจสอบ Token
 Repository: prasong-me/iris-core-runtime
@@ -40,20 +40,21 @@ async function github(path,method='GET',body){
  if(!response.ok){const error=new Error('GitHub API '+response.status+': '+(data.message||response.statusText));error.status=response.status;throw error;}
  return {status:response.status,data};
 }
-function setBusy(value){busy=value;checkBtn.disabled=value;enableBtn.disabled=value||!verified;clearBtn.disabled=value;}
+function setBusy(value){busy=value;checkBtn.disabled=value;enableBtn.disabled=value;clearBtn.disabled=value;}
 async function checkAccess(){
  if(busy)return;setBusy(true);verified=false;enableBtn.disabled=true;status('Checking GitHub identity and repository access…');
  try{
   const [user,repo]=await Promise.all([github('/user'),github('/repos/'+OWNER+'/'+REPO)]);
   if((repo.data.full_name||'').toLowerCase()!==(OWNER+'/'+REPO).toLowerCase())throw new Error('Repository identity mismatch; stopped.');
   const pages=await github('/repos/'+OWNER+'/'+REPO+'/pages').catch(error=>{if(error.status===404)return{status:404,data:null};throw error;});
-  verified=true;enableBtn.disabled=false;const p=repo.data.permissions||{};
+  verified=true;const p=repo.data.permissions||{};
   status(['CHECK PASSED','Authenticated as: '+user.data.login,'Repository: '+repo.data.full_name,'Repository admin: '+(p.admin===true?'yes':'no / not reported'),'Push: '+(p.push===true?'yes':'no / not reported'),'Pages: '+(pages.status===404?'not enabled':'already configured'),'','ยังไม่มีการเปลี่ยนแปลงใด ๆ บน Repository','กด “เปิด Pages และสั่ง Workflow” เมื่อต้องการดำเนินการจริง'].join('\n'),'ok');
  }catch(error){verified=false;enableBtn.disabled=true;status(error.message+'\n\nตรวจสอบ Token และ repository access อีกครั้ง; สิทธิ์เขียนจะถูกทดสอบเมื่อสั่งเปิด Pages','err');}
  finally{setBusy(false);}
 }
 async function enablePages(){
- if(busy||!verified)return;
+ if(busy)return;
+ if(!verified){await checkAccess();if(!verified)return;}
  if(!window.confirm('ยืนยันเปิด GitHub Pages และสั่ง Workflow deploy สำหรับ prasong-me/iris-core-runtime หรือไม่? การดำเนินการนี้จะทำให้หน้าเว็บออนไลน์เมื่อ Workflow ผ่าน'))return;
  setBusy(true);status('Applying GitHub Pages configuration…');
  try{
@@ -66,8 +67,8 @@ async function enablePages(){
  finally{setBusy(false);}
 }
 checkBtn.addEventListener('click',checkAccess);enableBtn.addEventListener('click',enablePages);
-clearBtn.addEventListener('click',()=>{tokenEl.value='';verified=false;enableBtn.disabled=true;status('Token cleared from this page session. No repository changes were made.');});
-tokenEl.addEventListener('input',()=>{verified=false;enableBtn.disabled=true;});
+clearBtn.addEventListener('click',()=>{tokenEl.value='';verified=false;status('Token cleared from this page session. No repository changes were made.');});
+tokenEl.addEventListener('input',()=>{verified=false;});
 window.addEventListener('pagehide',()=>{tokenEl.value='';});
 })();
 </script></body></html>

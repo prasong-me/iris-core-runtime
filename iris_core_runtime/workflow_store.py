@@ -50,11 +50,32 @@ DECLARED_ARCHITECTURE = {
         "note": "These are 8 architecture components, not evidence of an ordered 8-step workflow.",
     },
     "workflow_eight_steps": {
+        "status": "DECLARED_NOT_VERIFIED",
+        "expected_count": 8,
+        "workflow_id": "IRIS-FLOW-2-GLOBAL-CONTROLLER",
+        "source": "IRIS Component & Adapter Register.md, review date 2026-11-30, Section 3, lines 152 and 210-217",
+        "note": "FLOW_2 contains eight global-controller dispatch/state-synchronization steps. This is a document-level mapping, not proof of live execution.",
+    },
+    "general_user_workflow_eight_steps": {
         "status": "UNKNOWN_BLOCKED",
         "expected_count": 8,
         "steps": [],
-        "source": "History search through 2026-12-13",
-        "note": "No direct user-authored definition of eight ordered workflow steps was found. Do not infer from the 8 components or L0-L5 sweep.",
+        "source": "Accessible conversation history and Library search through 2026-12-13",
+        "note": "No universal eight-step workflow for all user tasks was established; do not conflate FLOW_2 with the general work cycle.",
+    },
+    "lifecycle_taxonomy": {
+        "status": "RECOVERED_DECLARED",
+        "source": "Lifecycle & Contract Register.md, review date 2026-11-30, Section 1-2",
+        "distinct_models": [
+            "IRIS fixed Work Cycle: 10 steps",
+            "IRIS Development / Assembly Cycle: 3 steps",
+            "IRIS Controller v0.6.5 execution contract: 5 steps, each Check-Do-Verify",
+            "IRIS integrated workflow v0.1: 4 stages; v0.2: 5 stages",
+            "IRIS Step 1 plugin workflow: 7 stages",
+            "SMPE/IRIS Phase 3 FLOW_1: 49 steps; FLOW_2: 8 steps",
+            "Level 2: 7 fixed cycles; Levels 3-7: parameterized cycles"
+        ],
+        "note": "These taxonomies remain separate and are not collapsed into one universal workflow."
     },
 }
 

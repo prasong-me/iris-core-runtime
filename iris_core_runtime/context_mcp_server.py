@@ -9,9 +9,19 @@ from mcp.server.fastmcp import FastMCP
 from starlette.responses import JSONResponse
 
 from .context_store import ContextStore, ContextStoreError
+from .task_store import TaskStore, TaskStoreError
 
 mcp = FastMCP("IRIS Persistent User Context")
 _store: ContextStore | None = None
+_tasks: TaskStore | None = None
+
+
+def _task_store() -> TaskStore:
+    global _tasks
+    if _tasks is None:
+        _tasks = TaskStore()
+        _tasks.initialize()
+    return _tasks
 
 
 def _store() -> ContextStore:
@@ -87,6 +97,7 @@ def create_app():
         try:
             store = _store()
             workflow_store = _workflow_store()
+            task_store = _task_store()
             with store._connect() as conn:
                 if store.backend == "postgres":
                     conn.execute("SELECT 1")
@@ -94,7 +105,11 @@ def create_app():
                     conn.execute("SELECT 1")
             with workflow_store._connect() as conn:
                 conn.execute("SELECT 1")
-            return JSONResponse({"status": "ok", "storage": store.backend, "workflow_storage": workflow_store.backend, "persistent": store.backend == "postgres" and workflow_store.backend == "postgres"})
+            with task_store._connect() as conn:
+                conn.execute("SELECT 1")
+            return JSONResponse({"status": "ok", "storage": store.backend, "workflow_storage": workflow_store.backend,
+                                 "task_storage": task_store.backend,
+                                 "persistent": store.backend == workflow_store.backend == task_store.backend == "postgres"})
         except Exception as exc:
             return JSONResponse({"status": "error", "reason": type(exc).__name__}, status_code=503)
 
@@ -180,3 +195,75 @@ def workflow_advance(run_id: str, step_no: int, result: dict[str, Any], source: 
 def workflow_run_events(run_id: str) -> dict[str, Any]:
     """Read the append-only event history for one workflow run."""
     return _workflow_result(lambda: _workflow_store().run_events(run_id))
+
+
+@mcp.tool()
+def task_create(idempotency_key: str, title: str, scope: dict[str, Any], identity: str,
+                capabilities: list[str], input_contract: dict[str, Any], output_contract: dict[str, Any],
+                input_data: dict[str, Any], dependencies: list[str] | None = None,
+                parent_task_id: str | None = None, correlation_id: str | None = None,
+                max_attempts: int = 3, timeout_seconds: int = 300,
+                source: str = "user") -> dict[str, Any]:
+    """Create a durable scoped task with idempotency, dependencies, contracts and lineage."""
+    try:
+        return {"status": "ok", "task": _task_store().create(
+            idempotency_key=idempotency_key,title=title,scope=scope,identity=identity,
+            capabilities=capabilities,input_contract=input_contract,output_contract=output_contract,
+            input_data=input_data,dependencies=dependencies,parent_task_id=parent_task_id,
+            correlation_id=correlation_id,max_attempts=max_attempts,timeout_seconds=timeout_seconds,source=source)}
+    except TaskStoreError as exc:
+        return {"status":"blocked","reason":str(exc)}
+
+
+@mcp.tool()
+def task_read(task_id: str) -> dict[str, Any]:
+    """Read one task owned by the authenticated IRIS user."""
+    item = _task_store().get(task_id)
+    return {"status":"ok","task":item} if item else {"status":"not_found","task_id":task_id}
+
+
+@mcp.tool()
+def task_list(status: str | None = None, limit: int = 100) -> dict[str, Any]:
+    """List durable tasks and their current states."""
+    items = _task_store().list(status=status,limit=limit)
+    return {"status":"ok","count":len(items),"tasks":items}
+
+
+@mcp.tool()
+def task_claim(worker_id: str, lease_seconds: int = 300) -> dict[str, Any]:
+    """Claim the next dependency-ready task; independent tasks may be claimed concurrently by separate workers."""
+    item = _task_store().claim_next(worker_id=worker_id,lease_seconds=lease_seconds)
+    return {"status":"claimed","task":item} if item else {"status":"idle","task":None}
+
+
+@mcp.tool()
+def task_complete(task_id: str, output: dict[str, Any], evidence: list[Any], source: str) -> dict[str, Any]:
+    """Complete a running task only when output and evidence are both present."""
+    try: return {"status":"ok","task":_task_store().complete(task_id,output=output,evidence=evidence,source=source)}
+    except TaskStoreError as exc: return {"status":"blocked","reason":str(exc)}
+
+
+@mcp.tool()
+def task_fail(task_id: str, error: str, retryable: bool, source: str) -> dict[str, Any]:
+    """Record a failure and either schedule a bounded retry or mark the task failed."""
+    try: return {"status":"ok","task":_task_store().fail(task_id,error=error,retryable=retryable,source=source)}
+    except TaskStoreError as exc: return {"status":"blocked","reason":str(exc)}
+
+
+@mcp.tool()
+def task_cancel(task_id: str, source: str, explicit_user_command: bool) -> dict[str, Any]:
+    """Cancel a task only with an explicit user command; cancellation is recorded in task history."""
+    try: return {"status":"ok","task":_task_store().cancel(task_id,source=source,explicit_user_command=explicit_user_command)}
+    except TaskStoreError as exc: return {"status":"blocked","reason":str(exc)}
+
+
+@mcp.tool()
+def task_recover_expired() -> dict[str, Any]:
+    """Recover tasks whose worker leases expired after interruption or timeout."""
+    return {"status":"ok",**_task_store().recover_expired()}
+
+
+@mcp.tool()
+def task_events(task_id: str) -> dict[str, Any]:
+    """Read append-only lineage and state events for one task."""
+    return {"status":"ok","events":_task_store().events(task_id)}

@@ -1,0 +1,33 @@
+name: IRIS Runtime CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["**"]
+    paths:
+      - "iris_core_runtime/**"
+      - "src/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile Python source
+        run: python -m compileall -q src iris_core_runtime
+      - name: Run tests
+        run: pytest -q src tests

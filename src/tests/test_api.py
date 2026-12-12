@@ -60,3 +60,18 @@ def test_run_requires_bearer_token(monkeypatch, tmp_path):
     client = TestClient(create_app(tmp_path))
     response = client.post("/run", json=request_body())
     assert response.status_code == 401
+
+
+def test_github_pages_cors_preflight(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    response = client.options(
+        "/run",
+        headers={
+            "Origin": "https://prasong-me.github.io",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://prasong-me.github.io"
+    assert "POST" in response.headers["access-control-allow-methods"]

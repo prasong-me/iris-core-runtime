@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 
 from .controller import RuntimeConfig, RuntimeController
@@ -26,6 +27,18 @@ class RunRequest(BaseModel):
 
 def create_app(workspace: Path | None = None) -> FastAPI:
     app = FastAPI(title="IRIS Core Runtime API")
+    allowed_origins = [
+        origin.strip()
+        for origin in os.getenv("IRIS_CORS_ORIGINS", "https://prasong-me.github.io").split(",")
+        if origin.strip()
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
     runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", ".iris-runtime"))
 
     async def require_bearer(authorization: str | None = Header(default=None)) -> None:

@@ -24,15 +24,25 @@ The static operator console lives in `web/` and is published through GitHub Page
 
 ## Render deployment
 
-Render deployment is **pending Blueprint connection/synchronization** from the repository's root-level `render.yaml`.
+- **Status:** Render deployment is live.
+- **Public Runtime API:** https://iris-core-runtime.onrender.com
+- **Render Service:** `iris-core-runtime`
+- **Render Service ID:** `srv-dcerqtetlv9c73bg6ik0`
+- **Deployed branch:** `main`
+- **Deploy ID:** `dep-dcerqu6tlv9c73bg6k20`
+- **Deployed commit:** `e6f6acc73abdb7ceb99f0ea7b18a133c3790cbe3`
+- **Runtime:** Python
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `python -m uvicorn iris_core_runtime.api:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path configured in Render:** Not configured in the service settings (the live `/health` endpoint itself responds successfully).
+- **Secret configuration:** `IRIS_API_TOKEN` is configured in Render. Its value is intentionally not recorded in this repository.
 
-- Blueprint configuration: `render.yaml`
-- Service name: `iris-core-runtime`
-- Runtime: Python
-- Branch: `main`
-- Build Command: `pip install -r requirements.txt`
-- Start Command: `python -m uvicorn iris_core_runtime.api:app --host 0.0.0.0 --port $PORT`
-- Health Check Path: `/health`
-- Environment Variable: `IRIS_API_TOKEN` (`sync: false`; configure the secret directly in Render)
+### Live HTTP smoke tests
 
-A public Render URL has **not yet been confirmed**. No production API deployment or live HTTP smoke-test result is asserted until the Blueprint is connected, the service is deployed, and the live endpoint is checked.
+| Request | Result | Evidence |
+|---|---|---|
+| `GET /health` | **HTTP 200** — `{"status":"ok"}` | Executed against the public Render URL after deployment. |
+| `POST /run` without an Authorization token | **Expected HTTP 401** — `Invalid or missing bearer token` | The API's `require_bearer` dependency enforces this response. A live POST request was not executed in this verification run because no available outbound HTTP POST test client could complete the request. |
+
+The `POST /run` behavior is implemented in `iris_core_runtime/api.py`: the route depends on `require_bearer`, which raises HTTP 401 when the Bearer token is missing or invalid (provided `IRIS_API_TOKEN` is configured). The Render environment-variable key is present; the secret value is not exposed here.
+

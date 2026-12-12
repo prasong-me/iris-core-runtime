@@ -19,3 +19,5 @@ def test_mcp_auth_fails_closed_when_token_missing(monkeypatch):
     monkeypatch.delenv("IRIS_CONTEXT_MCP_TOKEN", raising=False)
     client = TestClient(BearerAuthMiddleware(downstream))
     assert client.get("/mcp").status_code == 503
+
+# Exercise the bearer middleware independently of MCP session-manager lifespan.

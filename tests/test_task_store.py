@@ -88,3 +88,9 @@ def test_event_history_is_append_only_and_survives_reopen(store,tmp_path):
     reopened=TaskStore(f"sqlite:///{tmp_path / 'tasks.db'}","user-a",allow_sqlite=True); reopened.initialize()
     events=reopened.events(task["task_id"])
     assert [x["event_type"] for x in events] == ["task_created","task_claimed"]
+
+
+def test_task_payload_rejects_secrets(store):
+    with pytest.raises(TaskStoreError,match="SECRET_MATERIAL"):
+        store.create(idempotency_key="secret",title="secret",scope={"api_key":"sk-12345678901234567890"},
+            identity="worker",capabilities=["read"],input_contract={},output_contract={},input_data={})

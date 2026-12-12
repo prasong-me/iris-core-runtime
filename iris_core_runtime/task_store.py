@@ -120,7 +120,10 @@ class TaskStore:
                 cur = conn.execute(self._q("SELECT * FROM runtime_tasks WHERE task_id=? AND user_id=?"), (task_id,self.user_id))
                 row = cur.fetchone()
                 if row is None: return None
-                return dict(zip([d.name for d in cur.description], row))
+                data = dict(zip([d.name for d in cur.description], row))
+                for key in ("scope_json","capabilities_json","input_contract_json","output_contract_json","input_json","output_json","evidence_json"):
+                    if data.get(key) is not None: data[key.removesuffix("_json")] = json.loads(data[key])
+                return data
             row = conn.execute("SELECT * FROM runtime_tasks WHERE task_id=? AND user_id=?", (task_id,self.user_id)).fetchone()
             if row is None: return None
             data = dict(row)

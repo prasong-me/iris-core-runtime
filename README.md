@@ -36,3 +36,8 @@ Render deployment is **pending Blueprint connection/synchronization** from the r
 - Environment Variable: `IRIS_API_TOKEN` (`sync: false`; configure the secret directly in Render)
 
 A public Render URL has **not yet been confirmed**. No production API deployment or live HTTP smoke-test result is asserted until the Blueprint is connected, the service is deployed, and the live endpoint is checked.
+
+
+## Persistent user context MCP
+
+See [docs/PERSISTENT_USER_CONTEXT_MCP.md](docs/PERSISTENT_USER_CONTEXT_MCP.md) for the PostgreSQL-backed context service, authenticated Streamable HTTP endpoint, tools, environment variables, and ChatGPT connection instructions.

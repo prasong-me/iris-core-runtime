@@ -47,3 +47,8 @@ After connection, call `context_read` at the beginning of each new conversation.
 Categories: `stable_fact`, `preference`, `active_project`, `decision`, `dislike`.
 
 Every item stores `created_at`, `updated_at`, `source`, `source_evidence`, and `version`. User records are isolated by server-configured `IRIS_CONTEXT_USER_ID`. An append-only `context_audit` table records create/update/delete events.
+
+
+### ChatGPT plan and invocation limitation
+
+OpenAI's current custom MCP connection documentation lists Business and Enterprise/Edu workspaces on ChatGPT web; it does not list Free accounts, and custom MCP connections are not supported in the mobile app. A custom MCP app is selected for a message in a chat, so the app must be invoked in each new conversation and `context_read` called at the start; this server cannot silently inject context into every new chat. See the current [OpenAI setup guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).

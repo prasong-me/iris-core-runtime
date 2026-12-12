@@ -77,3 +77,23 @@ def test_invalid_item_id_and_untrusted_category_type(store):
                      user_confirmed=True, item_id="not-a-uuid")
     with pytest.raises(ContextStoreError, match="INVALID_CATEGORY"):
         store.upsert(category=[], title="x", content="y", source="s", source_evidence="e", user_confirmed=True)
+
+def test_postgres_data_survives_store_recreation():
+    import os
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured")
+    user_id = "ci-" + str(uuid.uuid4())
+    first = ContextStore(database_url, user_id)
+    first.initialize()
+    item = first.upsert(category="active_project", title="Restart persistence",
+                        content="PostgreSQL record survives service process restart",
+                        source="automated-test", source_evidence="CI integration test",
+                        user_confirmed=True)
+    restarted = ContextStore(database_url, user_id)
+    restarted.initialize()
+    restored = restarted.get(item["id"])
+    assert restored["content"] == item["content"]
+    assert restored["source"] == "automated-test"
+    assert restored["updated_at"]
+    restarted.delete(item["id"], source="automated-test-cleanup", explicit_confirmation=True)

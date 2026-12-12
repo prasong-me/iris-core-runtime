@@ -1,21 +1,39 @@
 from __future__ import annotations
 
 import hmac
+import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .controller import RuntimeConfig, RuntimeController
-from .errors import RuntimeBlocked
+from .errors import PathJailViolation, RuntimeBlocked
+from .evidence import EvidenceLedger
 from .routes import RouteSpec
+from .security import jailed_path
+
+SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _resolve_scope_workspace(base_workspace: Path, scope_id: str) -> Path:
+    if not SCOPE_RE.fullmatch(scope_id) or ".." in scope_id:
+        raise HTTPException(status_code=422, detail=f"Invalid scope_id: {scope_id!r}")
+    try:
+        scopes_root = jailed_path(base_workspace, "scopes")
+        return jailed_path(scopes_root, scope_id)
+    except PathJailViolation as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="allow")
+    scope_id: str = Field(default="default")
     evidence_id: str = Field(min_length=1)
     payload: dict[str, Any]
     two_tier_mode: bool
@@ -25,7 +43,7 @@ class RunRequest(BaseModel):
     routes: dict[str, dict[str, Any]]
 
 
-def create_app(workspace: Path | None = None) -> FastAPI:
+def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="IRIS Core Runtime API")
     allowed_origins = [
         origin.strip()
@@ -40,6 +58,7 @@ def create_app(workspace: Path | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", ".iris-runtime"))
+    console_dir = web_dir or (Path(__file__).resolve().parents[1] / "web")
 
     async def require_bearer(authorization: str | None = Header(default=None)) -> None:
         expected = os.getenv("IRIS_API_TOKEN")
@@ -55,10 +74,14 @@ def create_app(workspace: Path | None = None) -> FastAPI:
 
     @app.post("/run", dependencies=[Depends(require_bearer)])
     async def run(request: RunRequest) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
         primary = request.primary_route or os.getenv("IRIS_PRIMARY_ROUTE")
         secondary = request.secondary_route or os.getenv("IRIS_SECONDARY_ROUTE")
         if not primary or not secondary:
-            raise HTTPException(status_code=422, detail="primary_route and secondary_route are required in request body or environment")
+            raise HTTPException(
+                status_code=422,
+                detail="primary_route and secondary_route are required in request body or environment",
+            )
         try:
             route_specs = {
                 route_id: RouteSpec(route_id=route_id, kind=spec["kind"], config=spec.get("config", {}))
@@ -71,10 +94,35 @@ def create_app(workspace: Path | None = None) -> FastAPI:
                 max_attempts_on_route=request.max_attempts_on_route,
                 routes=route_specs,
             )
-            controller = RuntimeController(runtime_workspace, config)
-            return controller.dispatch(request.evidence_id, request.payload)
+            controller = RuntimeController(scoped_workspace, config)
+            result = controller.dispatch(request.evidence_id, request.payload)
+            return {"scope_id": request.scope_id, **result}
         except (KeyError, TypeError, ValueError, RuntimeBlocked) as exc:
             raise HTTPException(status_code=422, detail=f"Invalid runtime configuration: {exc}") from exc
+
+    @app.get("/state/{scope_id}", dependencies=[Depends(require_bearer)])
+    async def get_state(scope_id: str, limit: int = 20) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        ledger = EvidenceLedger(scoped_workspace)
+        try:
+            verification = ledger.verify()
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        entries: list[dict[str, Any]] = []
+        if ledger.path.exists():
+            lines = [ln for ln in ledger.path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            capped = max(1, min(limit, 100))
+            entries = [json.loads(ln) for ln in lines[-capped:]]
+        return {
+            "scope_id": scope_id,
+            "exists": ledger.path.exists(),
+            "ledger": verification,
+            "entries": entries,
+            "latest": entries[-1] if entries else None,
+        }
+
+    if console_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")
 
     return app
 

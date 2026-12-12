@@ -126,13 +126,16 @@ class ContextStore:
                user_confirmed: bool, item_id: str | None = None) -> dict[str, Any]:
         if user_confirmed is not True:
             raise ContextStoreError("EXPLICIT_USER_CONFIRMATION_REQUIRED")
-        if category not in CATEGORIES:
+        if not isinstance(category, str) or category not in CATEGORIES:
             raise ContextStoreError("INVALID_CATEGORY")
         title = self._validate_text(title, "title", 240)
         content = self._validate_text(content, "content", 12000)
         source = self._validate_text(source, "source", 500)
         source_evidence = self._validate_text(source_evidence, "source_evidence", 4000)
-        item_id = str(uuid.UUID(item_id)) if item_id else str(uuid.uuid4())
+        try:
+            item_id = str(uuid.UUID(item_id)) if item_id else str(uuid.uuid4())
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ContextStoreError("INVALID_ITEM_ID") from exc
         now = datetime.now(timezone.utc)
         with self._connect() as conn:
             if self.backend == "postgres":

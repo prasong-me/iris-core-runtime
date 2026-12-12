@@ -133,7 +133,7 @@ class WorkflowStore:
 
     def _event(self, conn, run_id: str, event_type: str, step_no: int | None, source: str, details: dict[str, Any]):
         event_id = uuid.uuid4() if self.backend == "postgres" else str(uuid.uuid4())
-        run_key = uuid.UUID(run_id) if self.backend == "postgres" else run_id
+        run_key = str(run_id)
         now = _now()
         conn.execute(self._q("INSERT INTO workflow_events(event_id,run_id,user_id,event_type,step_no,source,details,occurred_at) VALUES(?,?,?,?,?,?,?,?)"),
                      (event_id, run_key, self.user_id, event_type, step_no, source, json.dumps(details, ensure_ascii=False), now))

@@ -132,10 +132,11 @@ class WorkflowStore:
         return [dict(row) if self.backend == "sqlite" else row for row in rows]
 
     def _event(self, conn, run_id: str, event_type: str, step_no: int | None, source: str, details: dict[str, Any]):
-        event_id = str(uuid.uuid4())
+        event_id = uuid.uuid4() if self.backend == "postgres" else str(uuid.uuid4())
+        run_key = uuid.UUID(run_id) if self.backend == "postgres" else run_id
         now = _now()
         conn.execute(self._q("INSERT INTO workflow_events(event_id,run_id,user_id,event_type,step_no,source,details,occurred_at) VALUES(?,?,?,?,?,?,?,?)"),
-                     (event_id, run_id, self.user_id, event_type, step_no, source, json.dumps(details, ensure_ascii=False), now))
+                     (event_id, run_key, self.user_id, event_type, step_no, source, json.dumps(details, ensure_ascii=False), now))
         return event_id
 
     def read(self, workflow_id: str = "IRIS-USER-WORKFLOW") -> dict[str, Any]:
@@ -202,13 +203,14 @@ class WorkflowStore:
             raise WorkflowError("WORKFLOW_NOT_ACTIVE_OR_SOURCE_BACKED")
         if len(definition["steps"]) != 8:
             raise WorkflowError("WORKFLOW_REQUIRES_EIGHT_ORDERED_STEPS")
-        run_id = str(uuid.uuid4())
+        run_id = uuid.uuid4() if self.backend == "postgres" else str(uuid.uuid4())
+        run_key = str(run_id)
         now = _now()
         with self._connect() as conn:
             conn.execute(self._q("INSERT INTO workflow_runs(run_id,workflow_id,user_id,version,status,current_step,state_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)"),
                          (run_id,workflow_id,self.user_id,definition["version"],"running",1,"{}",now,now))
-            self._event(conn,run_id,"run_started",1,source,{"workflow_version":definition["version"]})
-        return {"run_id":run_id,"workflow_id":workflow_id,"version":definition["version"],"status":"running","current_step":1}
+            self._event(conn,run_key,"run_started",1,source,{"workflow_version":definition["version"]})
+        return {"run_id":run_key,"workflow_id":workflow_id,"version":definition["version"],"status":"running","current_step":1}
 
     def advance(self, run_id: str, step_no: int, result: dict[str, Any], *, source: str,
                 prerequisites_met: bool, explicit_skip: bool = False, skip_reason: str | None = None) -> dict[str, Any]:
@@ -218,7 +220,8 @@ class WorkflowStore:
         if prerequisites_met is not True:
             raise WorkflowError("STEP_PREREQUISITES_NOT_MET")
         with self._connect() as conn:
-            row = conn.execute(self._q("SELECT workflow_id,version,status,current_step FROM workflow_runs WHERE run_id=? AND user_id=?"), (run_id,self.user_id)).fetchone()
+            run_key = uuid.UUID(run_id) if self.backend == "postgres" else run_id
+            row = conn.execute(self._q("SELECT workflow_id,version,status,current_step FROM workflow_runs WHERE run_id=? AND user_id=?"), (run_key,self.user_id)).fetchone()
             if not row:
                 raise WorkflowError("RUN_NOT_FOUND")
             workflow_id,version,status,current = row
@@ -241,6 +244,7 @@ class WorkflowStore:
 
     def run_events(self, run_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows=conn.execute(self._q("SELECT event_id,event_type,step_no,source,details,occurred_at FROM workflow_events WHERE run_id=? AND user_id=? ORDER BY occurred_at,event_id"),(run_id,self.user_id)).fetchall()
+            run_key = uuid.UUID(run_id) if self.backend == "postgres" else run_id
+            rows=conn.execute(self._q("SELECT event_id,event_type,step_no,source,details,occurred_at FROM workflow_events WHERE run_id=? AND user_id=? ORDER BY occurred_at,event_id"),(run_key,self.user_id)).fetchall()
             names=["event_id","event_type","step_no","source","details","occurred_at"]
             return [dict(zip(names,row)) for row in rows]

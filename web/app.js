@@ -1,6 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const baseInput = $("api-base");
 const tokenInput = $("api-token");
+const scopeInput = $("scope-id");
+if (window.location.protocol === "https:" && !baseInput.value.trim()) {
+  baseInput.value = window.location.origin;
+}
 const healthLabel = $("health-label");
 const healthIndicator = $("health-indicator");
 const responseOutput = $("response-output");
@@ -54,6 +58,7 @@ async function dispatch() {
     if (!token) throw new Error("Enter the Bearer token before dispatch.");
     const payload = JSON.parse($("request-body").value);
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Request body must be a JSON object.");
+    payload.scope_id = (scopeInput && scopeInput.value.trim()) || "default";
     payload.evidence_id = "web-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
     $("request-body").value = JSON.stringify(payload, null, 2);
     const response = await fetch(base + "/run", {
@@ -73,7 +78,31 @@ async function dispatch() {
     button.disabled = false;
   }
 }
+async function readState() {
+  const button = $("read-state");
+  button.disabled = true;
+  showFeedback("connection-feedback", "Reading GET /state …");
+  try {
+    const base = apiBase();
+    const token = tokenInput.value.trim();
+    if (!token) throw new Error("Enter the Bearer token to read scope state.");
+    const scopeId = encodeURIComponent((scopeInput && scopeInput.value.trim()) || "default");
+    const response = await fetch(base + "/state/" + scopeId, {
+      method: "GET",
+      headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+    });
+    const body = await response.json().catch(() => ({ detail: "Non-JSON response." }));
+    showResponse({ http_status: response.status, endpoint: "/state/" + scopeId, response: body });
+    if (!response.ok) throw new Error("HTTP " + response.status + ": " + (body.detail || response.statusText));
+    showFeedback("connection-feedback", "Loaded scope state (" + (body.ledger ? body.ledger.entries : 0) + " entries).", "success");
+  } catch (error) {
+    showFeedback("connection-feedback", error.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
 $("check-health").addEventListener("click", checkHealth);
+$("read-state").addEventListener("click", readState);
 $("dispatch-run").addEventListener("click", dispatch);
 $("copy-response").addEventListener("click", async () => {
   try {

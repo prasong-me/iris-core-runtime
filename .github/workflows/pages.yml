@@ -1,14 +1,6 @@
 name: Publish IRIS Runtime Web Console
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "web/**"
-      - ".github/workflows/pages.yml"
-      - "iris_core_runtime/**"
-      - "tests/**"
-      - "requirements.txt"
   workflow_dispatch:
 
 permissions:

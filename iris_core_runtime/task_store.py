@@ -86,9 +86,9 @@ class TaskStore:
     @staticmethod
     def _safe_json(value: Any, field: str) -> str:
         encoded = json.dumps(value, ensure_ascii=False)
-        if re.search(r'(?i)(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)\\s*["\\']?\\s*[:=]', encoded):
+        if re.search(r'(?i)(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)["\']?\s*[:=]', encoded):
             raise TaskStoreError("SECRET_MATERIAL_REJECTED")
-        if re.search(r'(?i)(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._~-]{16,})', encoded):
+        if re.search(r'(?i)(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._~-]{16,})', encoded):
             raise TaskStoreError("SECRET_MATERIAL_REJECTED")
         return encoded
 
@@ -247,7 +247,7 @@ class TaskStore:
     def fail(self, task_id: str, *, error: str, retryable: bool, source: str) -> dict[str, Any]:
         if not isinstance(error,str) or not error.strip() or len(error)>4000:
             raise TaskStoreError("TASK_ERROR_REQUIRED")
-        if re.search(r'(?i)(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)\\s*[:=]|(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._~-]{16,})', error):
+        if re.search(r'(?i)(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)["\']?\s*[:=]|(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._~-]{16,})', error):
             raise TaskStoreError("SECRET_MATERIAL_REJECTED")
         now = _iso(_now())
         with self._connect() as conn:

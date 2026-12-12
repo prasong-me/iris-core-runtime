@@ -21,3 +21,22 @@ def test_mcp_auth_fails_closed_when_token_missing(monkeypatch):
     assert client.get("/mcp").status_code == 503
 
 # Exercise the bearer middleware independently of MCP session-manager lifespan.
+
+def test_health_endpoint_reports_database_backing(monkeypatch):
+    from contextlib import contextmanager
+
+    class Connection:
+        def execute(self, statement):
+            assert statement == "SELECT 1"
+
+    class FakeStore:
+        backend = "postgres"
+        @contextmanager
+        def _connect(self):
+            yield Connection()
+
+    monkeypatch.setattr("iris_core_runtime.context_mcp_server._store", lambda: FakeStore())
+    client = TestClient(BearerAuthMiddleware(__import__("iris_core_runtime.context_mcp_server", fromlist=["app"]).app.app))
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "storage": "postgres", "persistent": True}

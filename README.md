@@ -10,7 +10,8 @@ A fail-closed two-tier dispatcher with concrete command, HTTPS JSON, and Python 
 - All runtime-owned paths are resolved inside the workspace jail.
 
 ## Tests
-Run `pytest -q src` from the workspace root. No archive or bundle operation is implemented.
+
+Run `pytest -q src` from the workspace root for API tests and `pytest -q tests` for core runtime tests. The API tests use the canonical root-level `iris_core_runtime` package.
 
 ## Render deployment
 
@@ -21,7 +22,7 @@ Render deployment is **pending Blueprint connection/synchronization** from the r
 - Runtime: Python
 - Branch: `main`
 - Build Command: `pip install -r requirements.txt`
-- Start Command: `PYTHONPATH=src uvicorn iris_core_runtime.api:app --host 0.0.0.0 --port $PORT`
+- Start Command: `python -m uvicorn iris_core_runtime.api:app --host 0.0.0.0 --port $PORT`
 - Health Check Path: `/health`
 - Environment Variable: `IRIS_API_TOKEN` (`sync: false`; configure the secret directly in Render)
 

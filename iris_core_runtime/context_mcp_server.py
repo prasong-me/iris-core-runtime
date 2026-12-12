@@ -30,10 +30,12 @@ def context_read(limit: int = 100) -> dict[str, Any]:
 
 @mcp.tool()
 def context_upsert(category: str, title: str, content: str, source: str,
-                   source_evidence: str, user_confirmed: bool, item_id: str | None = None) -> dict[str, Any]:
+                   source_evidence: str, user_confirmed: bool, item_id: str | None = None,
+                   sensitive_data: bool = False, sensitive_storage_confirmed: bool = False) -> dict[str, Any]:
     """Save or update only user-confirmed context. Source and supporting evidence are mandatory. Secrets and credentials are rejected."""
     return _store().upsert(category=category, title=title, content=content, source=source,
-                           source_evidence=source_evidence, user_confirmed=user_confirmed, item_id=item_id)
+                           source_evidence=source_evidence, user_confirmed=user_confirmed, item_id=item_id,
+                           sensitive_data=sensitive_data, sensitive_storage_confirmed=sensitive_storage_confirmed)
 
 
 @mcp.tool()

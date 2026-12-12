@@ -296,7 +296,7 @@ class WorkflowStore:
             next_status = "completed" if final else "running"
             conn.execute(self._q("UPDATE workflow_runs SET status=?,current_step=?,updated_at=? WHERE run_id=? AND user_id=?"),
                          (next_status,next_step,now,run_id,self.user_id))
-            self._event(conn,run_id,"step_completed",int(step_no),source,{"result":result,"explicit_skip":explicit_skip,"skip_reason":skip_reason})
+            self._event(conn,run_id,"step_skipped" if explicit_skip else "step_completed",int(step_no),source,{"result":result,"explicit_skip":explicit_skip,"skip_reason":skip_reason})
             return {"run_id":run_id,"status":next_status,"completed_step":int(step_no),"next_step":None if final else next_step}
 
     def run_events(self, run_id: str) -> list[dict[str, Any]]:

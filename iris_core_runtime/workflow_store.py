@@ -219,6 +219,11 @@ class WorkflowStore:
                 raise WorkflowError("SKIP_REQUIRES_EXPLICIT_REASON")
         if prerequisites_met is not True:
             raise WorkflowError("STEP_PREREQUISITES_NOT_MET")
+        if not isinstance(result, dict):
+            raise WorkflowError("STEP_RESULT_MUST_BE_OBJECT")
+        if not explicit_skip:
+            if not result.get("output") or not result.get("evidence") or result.get("gate_passed") is not True:
+                raise WorkflowError("STEP_OUTPUT_EVIDENCE_AND_GATE_RESULT_REQUIRED")
         with self._connect() as conn:
             run_key = uuid.UUID(run_id) if self.backend == "postgres" else run_id
             row = conn.execute(self._q("SELECT workflow_id,version,status,current_step FROM workflow_runs WHERE run_id=? AND user_id=?"), (run_key,self.user_id)).fetchone()

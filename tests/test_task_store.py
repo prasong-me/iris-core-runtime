@@ -94,3 +94,24 @@ def test_task_payload_rejects_secrets(store):
     with pytest.raises(TaskStoreError,match="SECRET_MATERIAL"):
         store.create(idempotency_key="secret",title="secret",scope={"api_key":"sk-12345678901234567890"},
             identity="worker",capabilities=["read"],input_contract={},output_contract={},input_data={})
+
+
+def test_postgres_task_state_survives_store_recreation():
+    import os
+    database_url=os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured")
+    first=TaskStore(database_url,"task-postgres-test",allow_sqlite=False)
+    first.initialize()
+    task=first.create(idempotency_key="postgres-restart",title="Postgres restart",
+        scope={"project":"iris"},identity="worker:test",capabilities=["read"],
+        input_contract={"type":"object"},output_contract={"type":"object"},
+        input_data={"payload":"persisted"},source="ci")
+    first.claim_next(worker_id="ci-worker")
+    restarted=TaskStore(database_url,"task-postgres-test",allow_sqlite=False)
+    restarted.initialize()
+    restored=restarted.get(task["task_id"])
+    assert restored["status"]=="running"
+    assert restored["input"]["payload"]=="persisted"
+    assert restored["attempt"]==1
+    restarted.cancel(task["task_id"],source="ci-cleanup",explicit_user_command=True)

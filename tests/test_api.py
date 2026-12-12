@@ -115,3 +115,35 @@ def test_github_pages_cors_preflight(tmp_path):
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://prasong-me.github.io"
     assert "POST" in response.headers["access-control-allow-methods"]
+
+
+def test_summary_roundtrip_and_auth(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    unauth = client.post("/summary/repo-alpha", json={"window_id": "w1", "summary_text": "hello"})
+    assert unauth.status_code == 401
+    saved = client.post(
+        "/summary/repo-alpha",
+        headers={"Authorization": "Bearer test-secret"},
+        json={"window_id": "w1", "summary_text": "step 1 done", "artifact_refs": ["api.py"]},
+    )
+    assert saved.status_code == 200
+    listed = client.get("/summary/repo-alpha", headers={"Authorization": "Bearer test-secret"})
+    assert listed.status_code == 200
+    assert listed.json()["count"] == 1
+    assert listed.json()["summaries"][0]["window_id"] == "w1"
+
+
+def test_configuration_web_cors_preflight(tmp_path):
+    client = TestClient(create_app(tmp_path))
+    response = client.options(
+        "/run",
+        headers={
+            "Origin": "https://configuration-web.vercel.app",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://configuration-web.vercel.app"

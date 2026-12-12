@@ -53,3 +53,27 @@ Every item stores `created_at`, `updated_at`, `source`, `source_evidence`, and `
 ### ChatGPT plan and invocation limitation
 
 OpenAI's current custom MCP connection documentation lists Business and Enterprise/Edu workspaces on ChatGPT web; it does not list Free accounts, and custom MCP connections are not supported in the mobile app. A custom MCP app is selected for a message in a chat, so the app must be invoked in each new conversation and `context_read` called at the start; this server cannot silently inject context into every new chat. See the current [OpenAI setup guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+
+## Backup and restore
+
+The database is the durable source of truth; the service filesystem is not. Use the supplied scripts from an operator environment with PostgreSQL client tools installed:
+
+```bash
+export DATABASE_URL='(managed PostgreSQL connection string from the secret manager)'
+export IRIS_BACKUP_DIR='./backups'
+bash scripts/backup_postgres.sh
+```
+
+The backup script creates a restricted-permission custom-format dump and a SHA-256 sidecar. Copy both files to a separate protected backup location; keeping the only copy on the same machine is not a backup.
+
+Restore is deliberately staging-only and refuses a target resolving to the same database identity as `DATABASE_URL`:
+
+```bash
+export DATABASE_URL='(source database connection string)'
+export IRIS_RESTORE_DATABASE_URL='(separate empty staging database connection string)'
+export IRIS_BACKUP_FILE='./backups/iris-postgres-YYYYMMDDTHHMMSSZ.dump'
+bash scripts/restore_postgres.sh
+```
+
+The restore script verifies the checksum before restoring. It does not overwrite the source database. Production backup scheduling, retention, and external object-storage replication are not enabled by repository code alone.

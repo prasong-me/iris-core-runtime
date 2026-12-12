@@ -14,9 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .controller import RuntimeConfig, RuntimeController
 from .errors import PathJailViolation, RuntimeBlocked
-from .evidence import EvidenceLedger
 from .routes import RouteSpec
 from .security import jailed_path
+from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -43,11 +43,18 @@ class RunRequest(BaseModel):
     routes: dict[str, dict[str, Any]]
 
 
+class SummaryRequest(BaseModel):
+    window_id: str = Field(min_length=1)
+    summary_text: str = Field(min_length=1)
+    artifact_refs: list[str] = Field(default_factory=list)
+
+
 def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="IRIS Core Runtime API")
+    default_origins = "https://prasong-me.github.io,https://configuration-web.vercel.app"
     allowed_origins = [
         origin.strip()
-        for origin in os.getenv("IRIS_CORS_ORIGINS", "https://prasong-me.github.io").split(",")
+        for origin in os.getenv("IRIS_CORS_ORIGINS", default_origins).split(",")
         if origin.strip()
     ]
     app.add_middleware(
@@ -83,6 +90,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 detail="primary_route and secondary_route are required in request body or environment",
             )
         try:
+            ledger = get_ledger(scoped_workspace, request.scope_id)
             route_specs = {
                 route_id: RouteSpec(route_id=route_id, kind=spec["kind"], config=spec.get("config", {}))
                 for route_id, spec in request.routes.items()
@@ -95,31 +103,64 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 routes=route_specs,
             )
             controller = RuntimeController(scoped_workspace, config)
+            controller.ledger = ledger
             result = controller.dispatch(request.evidence_id, request.payload)
-            return {"scope_id": request.scope_id, **result}
+            return {
+                "scope_id": request.scope_id,
+                "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
+                **result,
+            }
         except (KeyError, TypeError, ValueError, RuntimeBlocked) as exc:
             raise HTTPException(status_code=422, detail=f"Invalid runtime configuration: {exc}") from exc
 
     @app.get("/state/{scope_id}", dependencies=[Depends(require_bearer)])
     async def get_state(scope_id: str, limit: int = 20) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
-        ledger = EvidenceLedger(scoped_workspace)
         try:
+            ledger = get_ledger(scoped_workspace, scope_id)
             verification = ledger.verify()
+            if isinstance(ledger, PostgresEvidenceLedger):
+                entries = ledger.read_recent(limit)
+                exists = verification["entries"] > 0
+                backend = "postgres"
+            else:
+                exists = ledger.path.exists()
+                entries = []
+                if exists:
+                    lines = [ln for ln in ledger.path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                    capped = max(1, min(limit, 100))
+                    entries = [json.loads(ln) for ln in lines[-capped:]]
+                backend = "file"
         except RuntimeBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        entries: list[dict[str, Any]] = []
-        if ledger.path.exists():
-            lines = [ln for ln in ledger.path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-            capped = max(1, min(limit, 100))
-            entries = [json.loads(ln) for ln in lines[-capped:]]
         return {
             "scope_id": scope_id,
-            "exists": ledger.path.exists(),
+            "storage_backend": backend,
+            "exists": exists,
             "ledger": verification,
             "entries": entries,
             "latest": entries[-1] if entries else None,
         }
+
+    @app.post("/summary/{scope_id}", dependencies=[Depends(require_bearer)])
+    async def save_summary(scope_id: str, request: SummaryRequest) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        try:
+            store = get_summary_store(scoped_workspace)
+            saved = store.save_summary(scope_id, request.window_id, request.summary_text, request.artifact_refs)
+            return {"status": "saved", **saved}
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/summary/{scope_id}", dependencies=[Depends(require_bearer)])
+    async def list_summaries(scope_id: str, limit: int = 20) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        try:
+            store = get_summary_store(scoped_workspace)
+            items = store.list_summaries(scope_id, limit)
+            return {"scope_id": scope_id, "count": len(items), "summaries": items}
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     if console_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")

@@ -124,6 +124,18 @@ class WorkflowStore:
             else:
                 for statement in statements:
                     conn.execute(statement)
+            existing = conn.execute(self._q("SELECT 1 FROM workflow_definitions WHERE workflow_id=? AND user_id=? LIMIT 1"),
+                                    ("IRIS-USER-WORKFLOW", self.user_id)).fetchone()
+            if not existing:
+                conn.execute(self._q("""INSERT INTO workflow_definitions(
+                    workflow_id,user_id,version,title,status,architecture_json,expected_steps,source,source_evidence,created_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?)"""), (
+                    "IRIS-USER-WORKFLOW", self.user_id, 0, "IRIS User Workflow",
+                    "blocked_missing_source", json.dumps(DECLARED_ARCHITECTURE, ensure_ascii=False), 8,
+                    "personal_context + accessible conversation history search",
+                    "Five-layer architecture variants were found in user-authored history dated 2026-11-27 and 2026-11-29. Eight architecture components were also found on 2026-11-29, but no direct user-authored ordered eight-step workflow definition was retrieved. The 8 components and L0-L5 sweep are not substituted for eight steps.",
+                    _now()
+                ))
 
     def _q(self, sql: str) -> str:
         return sql.replace("?", "%s") if self.backend == "postgres" else sql

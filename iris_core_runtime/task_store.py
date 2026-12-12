@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -45,7 +46,7 @@ class TaskStore:
                 raise TaskStoreError(f"DATABASE_CONNECTION_FAILED:{type(exc).__name__}") from exc
         path = self.database_url.removeprefix("sqlite:///")
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(path, timeout=20, isolation_level=None)
+        conn = sqlite3.connect(path, timeout=20)
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -81,6 +82,15 @@ class TaskStore:
             ]
             for statement in statements:
                 conn.execute(statement)
+
+    @staticmethod
+    def _safe_json(value: Any, field: str) -> str:
+        encoded = json.dumps(value, ensure_ascii=False)
+        if re.search(r'(?i)(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)\\s*["\\']?\\s*[:=]', encoded):
+            raise TaskStoreError("SECRET_MATERIAL_REJECTED")
+        if re.search(r'(?i)(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._~-]{16,})', encoded):
+            raise TaskStoreError("SECRET_MATERIAL_REJECTED")
+        return encoded
 
     def _event(self, conn, task_id: str, event_type: str, source: str, details: dict[str, Any]) -> None:
         conn.execute(self._q(
@@ -143,6 +153,11 @@ class TaskStore:
             raise TaskStoreError("INVALID_TASK_DEPENDENCIES")
         task_id = str(uuid.uuid4())
         correlation_id = correlation_id or str(uuid.uuid4())
+        scope_json = self._safe_json(scope, "scope")
+        capabilities_json = self._safe_json(capabilities, "capabilities")
+        input_contract_json = self._safe_json(input_contract, "input_contract")
+        output_contract_json = self._safe_json(output_contract, "output_contract")
+        input_json = self._safe_json(input_data, "input")
         now = _iso(_now())
         with self._connect() as conn:
             existing = conn.execute(self._q("SELECT task_id FROM runtime_tasks WHERE user_id=? AND idempotency_key=?"),
@@ -163,9 +178,9 @@ class TaskStore:
                 input_contract_json,output_contract_json,input_json,correlation_id,parent_task_id,
                 attempt,max_attempts,timeout_seconds,created_at,updated_at
             ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"""), (
-                task_id,self.user_id,idempotency_key,title,"pending",json.dumps(scope,ensure_ascii=False),
-                identity,json.dumps(capabilities),json.dumps(input_contract),json.dumps(output_contract),
-                json.dumps(input_data,ensure_ascii=False),correlation_id,parent_task_id,0,max_attempts,
+                task_id,self.user_id,idempotency_key,title,"pending",scope_json,
+                identity,capabilities_json,input_contract_json,output_contract_json,
+                input_json,correlation_id,parent_task_id,0,max_attempts,
                 timeout_seconds,now,now))
             for dep in deps:
                 conn.execute(self._q("INSERT INTO runtime_task_dependencies(user_id,task_id,depends_on_task_id) VALUES(?,?,?)"),
@@ -193,7 +208,7 @@ class TaskStore:
         with self._connect() as conn:
             if self.backend == "sqlite":
                 conn.execute("BEGIN IMMEDIATE")
-            sql = """SELECT t.task_id FROM runtime_tasks t
+            sql = """SELECT t.task_id,t.timeout_seconds FROM runtime_tasks t
                 WHERE t.user_id=? AND t.status='pending'
                 AND NOT EXISTS (
                     SELECT 1 FROM runtime_task_dependencies d
@@ -205,6 +220,8 @@ class TaskStore:
             row = conn.execute(self._q(sql),(self.user_id,)).fetchone()
             if row is None: return None
             task_id = row[0]
+            effective_lease = min(lease_seconds, int(row[1]))
+            lease = _iso(now + timedelta(seconds=effective_lease))
             conn.execute(self._q("UPDATE runtime_tasks SET status='running',attempt=attempt+1,lease_until=?,updated_at=? WHERE task_id=? AND user_id=?"),
                          (lease,_iso(now),task_id,self.user_id))
             self._event(conn,task_id,"task_claimed",worker_id,{"lease_until":lease})
@@ -213,6 +230,8 @@ class TaskStore:
     def complete(self, task_id: str, *, output: dict[str, Any], evidence: list[Any], source: str) -> dict[str, Any]:
         if not isinstance(output,dict) or not isinstance(evidence,list) or not evidence:
             raise TaskStoreError("OUTPUT_AND_EVIDENCE_REQUIRED")
+        output_json = self._safe_json(output, "output")
+        evidence_json = self._safe_json(evidence, "evidence")
         now = _iso(_now())
         with self._connect() as conn:
             row = conn.execute(self._q("SELECT status FROM runtime_tasks WHERE task_id=? AND user_id=?"),
@@ -221,13 +240,15 @@ class TaskStore:
             if row[0] != "running": raise TaskStoreError("TASK_NOT_RUNNING")
             conn.execute(self._q("""UPDATE runtime_tasks SET status='succeeded',output_json=?,evidence_json=?,
                 lease_until=NULL,updated_at=? WHERE task_id=? AND user_id=?"""),
-                (json.dumps(output,ensure_ascii=False),json.dumps(evidence,ensure_ascii=False),now,task_id,self.user_id))
+                (output_json,evidence_json,now,task_id,self.user_id))
             self._event(conn,task_id,"task_succeeded",source,{"output":output,"evidence":evidence})
         return self.get(task_id)
 
     def fail(self, task_id: str, *, error: str, retryable: bool, source: str) -> dict[str, Any]:
         if not isinstance(error,str) or not error.strip() or len(error)>4000:
             raise TaskStoreError("TASK_ERROR_REQUIRED")
+        if re.search(r'(?i)(password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|private[_-]?key)\\s*[:=]|(sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._~-]{16,})', error):
+            raise TaskStoreError("SECRET_MATERIAL_REJECTED")
         now = _iso(_now())
         with self._connect() as conn:
             row = conn.execute(self._q("SELECT status,attempt,max_attempts FROM runtime_tasks WHERE task_id=? AND user_id=?"),

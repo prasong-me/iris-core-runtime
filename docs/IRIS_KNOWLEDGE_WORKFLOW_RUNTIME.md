@@ -69,7 +69,9 @@ MCP endpoint: `https://YOUR-SERVICE.onrender.com/mcp`; health: `/healthz`.
 
 ## ChatGPT connection
 
-Add a custom MCP connector using the deployed HTTPS `/mcp` endpoint and bearer authentication, if the account/workspace/client supports custom MCP connectors. Invoke the connector and call `context_read` at the start of each new chat. This service cannot silently inject context into chats. Current repository documentation records that custom MCP connectors are not listed for Free accounts and are not supported in the ChatGPT mobile app; verify current product availability before relying on this integration.
+Open ChatGPT on the web and add a custom MCP server from Plugins → Add custom MCP server; enter the deployed HTTPS `/mcp` endpoint and configure bearer authentication. OpenAI currently lists custom MCP server connections for Business and Enterprise/Edu workspaces on web; Free accounts are not eligible, and custom MCP connections are not supported on mobile. The user's current Free plan therefore blocks this direct connection until the account/workspace has an eligible plan. See the official [OpenAI custom MCP setup guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+Invoke the connector and call `context_read` and `workflow_read` at the start of each new chat. This service cannot silently inject context into chats.
 
 ## Tests
 

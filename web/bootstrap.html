@@ -17,7 +17,7 @@ label{display:block;font-weight:650;margin:18px 0 8px}input{width:100%;padding:1
 <label for="github-token">GitHub Personal Access Token</label>
 <input id="github-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_… หรือ ghp_…">
 <small>Fine-grained PAT: จำกัด Repository access ไปยัง iris-core-runtime และกำหนด Pages: Read and write, Administration: Read and write, Actions: Read and write (สำหรับสั่ง Workflow)</small>
-<div class="row"><button class="secondary" id="check" type="button">ตรวจสอบ Token และสิทธิ์</button><button class="primary" id="enable" type="button" disabled>เปิด Pages และสั่ง Workflow</button><button class="secondary" id="clear" type="button">Clear Token</button></div>
+<div class="row"><button class="secondary" id="check" type="button">ตรวจสอบ Token และการเข้าถึง</button><button class="primary" id="enable" type="button" disabled>เปิด Pages และสั่ง Workflow</button><button class="secondary" id="clear" type="button">Clear Token</button></div>
 <div class="steps"><div>1. <b>ตรวจสอบ</b> ตัวตนและสิทธิ์ repository โดยไม่แก้ไขข้อมูล</div><div>2. <b>เปิด Pages</b> ด้วย build type = workflow เมื่อกดปุ่มดำเนินการ</div><div>3. <b>สั่ง Workflow</b> เพื่อเผยแพร่หน้าเว็บเมื่อกดปุ่มดำเนินการและยืนยัน</div></div>
 <pre id="status" class="status" role="status" aria-live="polite">สถานะ: ยังไม่ได้ตรวจสอบ Token
 Repository: prasong-me/iris-core-runtime
@@ -49,7 +49,7 @@ async function checkAccess(){
   const pages=await github('/repos/'+OWNER+'/'+REPO+'/pages').catch(error=>{if(error.status===404)return{status:404,data:null};throw error;});
   verified=true;enableBtn.disabled=false;const p=repo.data.permissions||{};
   status(['CHECK PASSED','Authenticated as: '+user.data.login,'Repository: '+repo.data.full_name,'Repository admin: '+(p.admin===true?'yes':'no / not reported'),'Push: '+(p.push===true?'yes':'no / not reported'),'Pages: '+(pages.status===404?'not enabled':'already configured'),'','ยังไม่มีการเปลี่ยนแปลงใด ๆ บน Repository','กด “เปิด Pages และสั่ง Workflow” เมื่อต้องการดำเนินการจริง'].join('\n'),'ok');
- }catch(error){verified=false;enableBtn.disabled=true;status(error.message+'\n\nตรวจสอบ Token, repository access และสิทธิ์ Pages/Administration อีกครั้ง','err');}
+ }catch(error){verified=false;enableBtn.disabled=true;status(error.message+'\n\nตรวจสอบ Token และ repository access อีกครั้ง; สิทธิ์เขียนจะถูกทดสอบเมื่อสั่งเปิด Pages','err');}
  finally{setBusy(false);}
 }
 async function enablePages(){

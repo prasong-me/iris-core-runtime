@@ -92,3 +92,17 @@ def test_step_requires_output_evidence_and_gate(store):
     run = store.start("user-workflow")
     with pytest.raises(WorkflowError, match="OUTPUT_EVIDENCE_AND_GATE"):
         store.advance(run["run_id"], 1, {"output": "present"}, source="runtime", prerequisites_met=True)
+
+
+def test_recovered_flow2_has_eight_source_mapped_steps_and_stays_inactive(store):
+    flow = store.read("IRIS-FLOW-2-GLOBAL-CONTROLLER")
+    assert flow["status"] == "declared_unverified"
+    assert len(flow["steps"]) == 8
+    assert [step["adapter_id"] for step in flow["steps"]] == [
+        "ADAPTER_02", "ADAPTER_03", "ADAPTER_04", "ADAPTER_05",
+        "ADAPTER_06", "ADAPTER_07", "ADAPTER_08", "ADAPTER_09",
+    ]
+    assert flow["steps"][0]["sequence"] == "1.1"
+    assert flow["steps"][-1]["expected_output"] == "Global cross-level project state synchronized in SMPE_IRIS_SYS_DB_01."
+    with pytest.raises(WorkflowError, match="NOT_ACTIVE"):
+        store.start("IRIS-FLOW-2-GLOBAL-CONTROLLER")

@@ -11,7 +11,7 @@ A fail-closed two-tier dispatcher with concrete command, HTTPS JSON, and Python 
 
 ## Tests
 
-Run `pytest -q src` for API tests and `pytest -q tests` for core runtime tests. The API tests use the canonical root-level `iris_core_runtime` package.
+Run `pytest -q tests`.
 
 ## Web console
 

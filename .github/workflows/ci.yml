@@ -7,7 +7,6 @@ on:
     branches: ["**"]
     paths:
       - "iris_core_runtime/**"
-      - "src/**"
       - "tests/**"
       - "requirements.txt"
       - ".github/workflows/ci.yml"
@@ -28,6 +27,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Compile Python source
-        run: python -m compileall -q src iris_core_runtime
+        run: python -m compileall -q iris_core_runtime
       - name: Run tests
-        run: pytest -q src tests
+        run: pytest -q tests

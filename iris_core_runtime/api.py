@@ -66,7 +66,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
-    runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", ".iris-runtime"))
+    default_workspace = "/tmp/iris-runtime" if os.getenv("VERCEL") else ".iris-runtime"
+    runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", default_workspace))
     console_dir = web_dir or (Path(__file__).resolve().parents[1] / "web")
     oauth_store = OAuthStore()
     app.state.oauth_store = oauth_store

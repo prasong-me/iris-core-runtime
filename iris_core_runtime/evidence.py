@@ -6,9 +6,10 @@ from .errors import DuplicateEvidenceError, RuntimeBlocked
 from .security import exclusive_lock, jailed_path
 GENESIS_HASH='0'*64
 
-def _canonical(value: dict[str,Any]) -> bytes:
+def canonical_json(value: dict[str,Any]) -> bytes:
+    """Canonical byte form hashed by every ledger backend."""
     return json.dumps(value,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-def _digest(data: bytes) -> str: return hashlib.sha256(data).hexdigest()
+def digest(data: bytes) -> str: return hashlib.sha256(data).hexdigest()
 class EvidenceLedger:
     """Append-only hash-chain ledger with uniqueness enforced under flock."""
     def __init__(self, workspace: Path, filename: str='evidence_ledger.jsonl'):
@@ -21,7 +22,7 @@ class EvidenceLedger:
             try:
                 rec=json.loads(line); core={k:rec[k] for k in ('ts','event_type','prev_hash','payload')}; evidence_id=rec['payload'].get('evidence_id')
             except Exception as exc: raise RuntimeBlocked(f'LEDGER_MALFORMED_LINE_{number}: {exc}') from exc
-            if rec.get('prev_hash')!=prev or rec.get('entry_hash')!=_digest(_canonical(core)):
+            if rec.get('prev_hash')!=prev or rec.get('entry_hash')!=digest(canonical_json(core)):
                 raise RuntimeBlocked(f'LEDGER_CHAIN_INVALID_LINE_{number}')
             if evidence_id:
                 if evidence_id in seen: raise RuntimeBlocked(f'LEDGER_DUPLICATE_EVIDENCE_ID:{evidence_id}')
@@ -36,9 +37,14 @@ class EvidenceLedger:
             _,prev,seen=self._read_verify()
             if evidence_id in seen: raise DuplicateEvidenceError(f'DUPLICATE_EVIDENCE_ID:{evidence_id}')
             core={'ts':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),'event_type':event_type,'prev_hash':prev,'payload':payload}
-            record={**core,'entry_hash':_digest(_canonical(core))}; self.path.parent.mkdir(parents=True,exist_ok=True)
+            record={**core,'entry_hash':digest(canonical_json(core))}; self.path.parent.mkdir(parents=True,exist_ok=True)
             with self.path.open('a',encoding='utf-8') as out: out.write(json.dumps(record,ensure_ascii=False)+'\n'); out.flush(); __import__('os').fsync(out.fileno())
             return record
+    def read_recent(self,limit: int=20) -> list[dict[str,Any]]:
+        capped=max(1,min(limit,100))
+        with exclusive_lock(self.lock):
+            records,_,_=self._read_verify()
+        return records[-capped:]
     def verify(self):
         with exclusive_lock(self.lock):
             records,_,_=self._read_verify(); return {'valid':True,'entries':len(records),'head':records[-1]['entry_hash'] if records else GENESIS_HASH}

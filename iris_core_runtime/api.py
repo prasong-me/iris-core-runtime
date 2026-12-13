@@ -40,7 +40,7 @@ class RunRequest(BaseModel):
     two_tier_mode: bool
     primary_route: str | None = None
     secondary_route: str | None = None
-    max_attempts_on_route: int = Field(ge=1)
+    max_attempts_on_route: int = Field(ge=1, le=10)
     routes: dict[str, dict[str, Any]]
 
 
@@ -122,18 +122,9 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         try:
             ledger = get_ledger(scoped_workspace, scope_id)
             verification = ledger.verify()
-            if isinstance(ledger, PostgresEvidenceLedger):
-                entries = ledger.read_recent(limit)
-                exists = verification["entries"] > 0
-                backend = "postgres"
-            else:
-                exists = ledger.path.exists()
-                entries = []
-                if exists:
-                    lines = [ln for ln in ledger.path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-                    capped = max(1, min(limit, 100))
-                    entries = [json.loads(ln) for ln in lines[-capped:]]
-                backend = "file"
+            entries = ledger.read_recent(limit)
+            exists = verification["entries"] > 0
+            backend = "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file"
         except RuntimeBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {

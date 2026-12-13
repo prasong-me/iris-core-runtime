@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import time
@@ -8,16 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from .errors import DuplicateEvidenceError, RuntimeBlocked
-from .evidence import GENESIS_HASH, EvidenceLedger
+from .evidence import GENESIS_HASH, EvidenceLedger, canonical_json, digest
 from .security import exclusive_lock, jailed_path
-
-
-def _canonical(value: dict[str, Any]) -> bytes:
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-
-
-def _digest(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
 
 
 class PostgresEvidenceLedger:
@@ -47,7 +38,7 @@ class PostgresEvidenceLedger:
             ts, event_type, prev_hash, entry_hash, payload_raw = row
             payload = json.loads(payload_raw) if isinstance(payload_raw, str) else payload_raw
             core = {"ts": ts, "event_type": event_type, "prev_hash": prev_hash, "payload": payload}
-            if prev_hash != prev or entry_hash != _digest(_canonical(core)):
+            if prev_hash != prev or entry_hash != digest(canonical_json(core)):
                 raise RuntimeBlocked(f"LEDGER_CHAIN_INVALID_ROW_{idx}")
             evidence_id = payload.get("evidence_id") if isinstance(payload, dict) else None
             if evidence_id:
@@ -82,7 +73,7 @@ class PostgresEvidenceLedger:
                     "prev_hash": prev,
                     "payload": payload,
                 }
-                entry_hash = _digest(_canonical(core))
+                entry_hash = digest(canonical_json(core))
                 cur.execute(
                     "INSERT INTO public.iris_evidence_ledger "
                     "(scope_id, evidence_id, ts, event_type, prev_hash, entry_hash, payload) "

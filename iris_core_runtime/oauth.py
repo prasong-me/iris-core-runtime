@@ -27,6 +27,7 @@ class OAuthStore:
         self.auth_codes: Dict[str, Dict[str, Any]] = {}
         self.tokens: Dict[str, Dict[str, Any]] = {}
         self.refresh_tokens: Dict[str, Dict[str, Any]] = {}
+        self.used_refresh: Dict[str, float] = {}
 
     @staticmethod
     def _signing_key() -> bytes:
@@ -37,26 +38,105 @@ class OAuthStore:
         for bucket in (self.auth_codes, self.tokens, self.refresh_tokens):
             for key in [k for k, v in bucket.items() if v.get("exp", 0) <= now]:
                 bucket.pop(key, None)
+        for key in [k for k, exp in self.used_refresh.items() if exp <= now]:
+            self.used_refresh.pop(key, None)
+
+    def _sign(self, body: str) -> str:
+        return hmac.new(self._signing_key(), body.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+    def _pack(self, prefix: str, payload: Dict[str, Any]) -> str:
+        body = base64.urlsafe_b64encode(
+            json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        ).rstrip(b"=").decode("ascii")
+        return f"{prefix}{body}.{self._sign(body)}"
+
+    def _unpack(self, prefix: str, token: str) -> Optional[Dict[str, Any]]:
+        if not isinstance(token, str) or not token.startswith(prefix):
+            return None
+        body, _, signature = token[len(prefix):].partition(".")
+        if not body or not signature or not hmac.compare_digest(signature, self._sign(body)):
+            return None
+        try:
+            padded = body + "=" * (-len(body) % 4)
+            payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        except Exception:
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def encode_client(self, client_name: str, redirect_uris: list) -> str:
+        """Self-describing client id so a restart cannot forget registrations.
+
+        Render (and most small hosts) recycle the process and drop memory; a
+        stored client id made every connector fail with "Unknown client_id"
+        after idle. The id now carries its own signed registration.
+        """
+        return self._pack("iris_client_", {"c": client_name, "r": list(redirect_uris)})
+
+    def decode_client(self, client_id: str) -> Optional[Dict[str, Any]]:
+        payload = self._unpack("iris_client_", client_id)
+        if not payload:
+            return None
+        redirect_uris = payload.get("r")
+        if not isinstance(redirect_uris, list) or not redirect_uris:
+            return None
+        if not all(isinstance(uri, str) and uri for uri in redirect_uris):
+            return None
+        name = payload.get("c") if isinstance(payload.get("c"), str) else "MCP Client"
+        return {
+            "client_id": client_id,
+            "client_name": name,
+            "redirect_uris": redirect_uris,
+            "token_endpoint_auth_method": "none",
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+        }
 
     def issue_token(self, client_id: str, scope: str) -> Dict[str, Any]:
         now = time.time()
         raw_token = secrets.token_urlsafe(32)
         sig = hmac.new(self._signing_key(), raw_token.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
         access_token = f"iris_mcp_{raw_token}.{sig}"
-        refresh_token = f"iris_ref_{secrets.token_urlsafe(24)}"
+        refresh_token = self._pack(
+            "iris_ref_",
+            {"cid": client_id, "s": scope, "exp": int(now + REFRESH_TTL_SECONDS), "j": secrets.token_urlsafe(9)},
+        )
         self.tokens[access_token] = {"client_id": client_id, "scope": scope, "exp": now + 3600}
         self.refresh_tokens[refresh_token] = {"client_id": client_id, "scope": scope, "exp": now + REFRESH_TTL_SECONDS}
         self._prune(now)
         return {"access_token": access_token, "token_type": "Bearer", "expires_in": 3600, "refresh_token": refresh_token, "scope": scope}
 
     def consume_refresh(self, refresh_token: str, client_id: Optional[str]) -> Optional[Dict[str, Any]]:
-        """Single-use refresh tokens: a replay after rotation fails closed."""
+        """Single-use refresh tokens: a replay after rotation fails closed.
+
+        The token is also self-describing, so a process restart (common on free
+        hosting tiers) does not invalidate a connector that is still authorised.
+        Replay protection stays best effort per process: the consumed-token set
+        lives in memory and is rebuilt empty after a restart.
+        """
+        now = time.time()
         record = self.refresh_tokens.pop(refresh_token, None)
-        if not record or record.get("exp", 0) <= time.time():
+        if record and (record.get("exp", 0) <= now or (client_id and record.get("client_id") != client_id)):
+            record = None
+        if record:
+            self.used_refresh[refresh_token] = record.get("exp", now + REFRESH_TTL_SECONDS)
+            return record
+        payload = self._unpack("iris_ref_", refresh_token)
+        if not payload:
             return None
-        if client_id and record.get("client_id") != client_id:
+        expires_at = payload.get("exp")
+        issued_to = payload.get("cid")
+        if not isinstance(expires_at, (int, float)) or expires_at <= now:
             return None
-        return record
+        if not isinstance(issued_to, str) or not issued_to:
+            return None
+        if client_id and issued_to != client_id:
+            return None
+        if refresh_token in self.used_refresh:
+            return None
+        scope = payload.get("s") if isinstance(payload.get("s"), str) else "iris:mcp"
+        self.used_refresh[refresh_token] = float(expires_at)
+        self._prune(now)
+        return {"client_id": issued_to, "scope": scope, "exp": float(expires_at)}
 
     def verify_bearer(self, authorization: Optional[str]) -> bool:
         scheme, _, supplied = (authorization or "").partition(" ")
@@ -91,9 +171,10 @@ def _verify_pkce_s256(code_verifier: str, code_challenge: str) -> bool:
 
 def _registered_client(store: OAuthStore, client_id: str, redirect_uri: str) -> Dict[str, Any]:
     """Fail closed unless the client is registered and owns this exact redirect URI."""
-    record = store.clients.get(client_id)
+    record = store.clients.get(client_id) or store.decode_client(client_id)
     if not record:
         raise HTTPException(status_code=400, detail="Unknown client_id")
+    store.clients.setdefault(client_id, record)
     if redirect_uri not in record.get("redirect_uris", []):
         raise HTTPException(status_code=400, detail="redirect_uri is not registered for this client")
     return record
@@ -137,8 +218,9 @@ def create_oauth_router(store: OAuthStore) -> APIRouter:
             raise HTTPException(status_code=400, detail="redirect_uris is required")
         if len(redirect_uris) > 10 or not all(_valid_redirect_uri(uri) for uri in redirect_uris):
             raise HTTPException(status_code=400, detail="redirect_uris must be absolute http(s) URIs")
-        cid = f"iris_client_{secrets.token_hex(8)}"
-        rec = {"client_id": cid, "client_name": payload.get("client_name", "ChatGPT MCP Client"), "redirect_uris": redirect_uris, "token_endpoint_auth_method": "none", "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"]}
+        client_name = payload.get("client_name") if isinstance(payload.get("client_name"), str) else "MCP Client"
+        cid = store.encode_client(client_name, redirect_uris)
+        rec = {"client_id": cid, "client_name": client_name, "redirect_uris": redirect_uris, "token_endpoint_auth_method": "none", "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"]}
         store.clients[cid] = rec
         return rec
 

@@ -69,6 +69,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", ".iris-runtime"))
     console_dir = web_dir or (Path(__file__).resolve().parents[1] / "web")
     oauth_store = OAuthStore()
+    app.state.oauth_store = oauth_store
     app.include_router(create_oauth_router(oauth_store))
     tool_context = ToolContext(resolve_scope=lambda scope_id: _resolve_scope_workspace(runtime_workspace, scope_id))
     tool_catalog = build_catalog(tool_context)

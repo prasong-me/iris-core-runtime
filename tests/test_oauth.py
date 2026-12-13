@@ -1,0 +1,131 @@
+import base64
+import hashlib
+import hmac
+
+from fastapi.testclient import TestClient
+
+from iris_core_runtime.api import create_app
+
+
+def _challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _register(client, redirect_uri: str = "https://client.example/callback") -> str:
+    response = client.post(
+        "/oauth/register",
+        json={"client_name": "Test MCP Client", "redirect_uris": [redirect_uri]},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["client_id"]
+
+
+def _authorization_code(client, client_id: str, redirect_uri: str, verifier: str) -> str:
+    response = client.post(
+        "/oauth/authorize",
+        data={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "code_challenge": _challenge(verifier),
+            "scope": "iris:mcp",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 302, response.text
+    location = response.headers["location"]
+    assert location.startswith(redirect_uri)
+    return location.split("code=", 1)[1].split("&", 1)[0]
+
+
+def test_refresh_token_must_have_been_issued(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/oauth/token",
+        data={"grant_type": "refresh_token", "refresh_token": "iris_ref_made-up-value"},
+    )
+    assert response.status_code == 400
+    assert "access_token" not in response.json()
+
+
+def test_refresh_token_rotates_and_cannot_be_replayed(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    redirect_uri = "https://client.example/callback"
+    client_id = _register(client, redirect_uri)
+    verifier = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz"
+    code = _authorization_code(client, client_id, redirect_uri, verifier)
+    first = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert first.status_code == 200, first.text
+    refresh_token = first.json()["refresh_token"]
+
+    rotated = client.post(
+        "/oauth/token",
+        data={"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id},
+    )
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.json()["refresh_token"] != refresh_token
+
+    replay = client.post(
+        "/oauth/token",
+        data={"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id},
+    )
+    assert replay.status_code == 400
+
+
+def test_authorize_rejects_unknown_client(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    response = client.get(
+        "/oauth/authorize",
+        params={
+            "client_id": "iris_client_unknown",
+            "redirect_uri": "https://client.example/callback",
+            "code_challenge": _challenge("x" * 43),
+            "response_type": "code",
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_authorize_rejects_unregistered_redirect_uri(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    client_id = _register(client, "https://client.example/callback")
+    response = client.post(
+        "/oauth/authorize",
+        data={
+            "client_id": client_id,
+            "redirect_uri": "https://attacker.example/steal",
+            "code_challenge": _challenge("x" * 43),
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 400
+
+
+def test_registration_rejects_non_https_redirect_uri(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    response = client.post("/oauth/register", json={"redirect_uris": ["javascript:alert(1)"]})
+    assert response.status_code == 400
+
+
+def test_bearer_signed_with_public_default_key_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.delenv("IRIS_API_TOKEN", raising=False)
+    monkeypatch.delenv("IRIS_OAUTH_SECRET", raising=False)
+    client = TestClient(create_app(tmp_path))
+    raw = "forged-token-body"
+    signature = hmac.new(b"iris-ephemeral-oauth-key", raw.encode(), hashlib.sha256).hexdigest()[:16]
+    response = client.get("/mcp", headers={"Authorization": f"Bearer iris_mcp_{raw}.{signature}"})
+    assert response.status_code == 401

@@ -54,3 +54,27 @@ def test_dispatch_replay_blocked(tmp_path,monkeypatch):
     monkeypatch.setitem(mod.RUNNERS,'python_callable',Runner())
     ctl=RuntimeController(tmp_path,config(tmp_path)); ctl.dispatch('unique',{})
     with pytest.raises(DuplicateEvidenceError): ctl.dispatch('unique',{})
+
+def test_primary_route_exception_falls_back_to_secondary(tmp_path,monkeypatch):
+    import iris_core_runtime.controller as mod
+    from iris_core_runtime.routes import RouteRunner,RouteResult
+    class Exploding(RouteRunner):
+        def run(self,spec,payload,workspace):
+            if spec.route_id=='p': raise ValueError('primary blew up')
+            return RouteResult(spec.route_id,True,output={'served':True})
+    monkeypatch.setitem(mod.RUNNERS,'python_callable',Exploding())
+    ctl=RuntimeController(tmp_path,config(tmp_path,max_attempts=1)); result=ctl.dispatch('ev-exc',{})
+    assert result['success'] is True and result['selected_route']=='s'
+    assert any('ROUTE_EXCEPTION' in (a['error'] or '') for a in result['attempts'])
+    assert ctl.ledger.verify()['valid']
+
+def test_both_routes_exception_records_finished_evidence(tmp_path,monkeypatch):
+    import iris_core_runtime.controller as mod
+    from iris_core_runtime.routes import RouteRunner
+    class Exploding(RouteRunner):
+        def run(self,spec,payload,workspace): raise RuntimeError('always down')
+    monkeypatch.setitem(mod.RUNNERS,'python_callable',Exploding())
+    ctl=RuntimeController(tmp_path,config(tmp_path,max_attempts=1)); result=ctl.dispatch('ev-both',{})
+    assert result['success'] is False
+    events=[r['event_type'] for r in ctl.ledger.read_recent(10)]
+    assert events==['DISPATCH_STARTED','DISPATCH_FINISHED']

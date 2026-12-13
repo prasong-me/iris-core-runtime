@@ -31,9 +31,11 @@ class RuntimeController:
     def _run_route(self,route_id,payload):
         spec=self.config.routes[route_id]; runner=RUNNERS[spec.kind]; results=[]
         for attempt in range(1,self.config.max_attempts_on_route+1):
-            result=runner.run(spec,payload,self.workspace); results.append(result)
+            try: result=runner.run(spec,payload,self.workspace)
+            except Exception as exc: result=RouteResult(route_id,False,error=f'ROUTE_EXCEPTION:{type(exc).__name__}:{exc}')
+            results.append(result)
             if result.ok: return result,results
-        raise RouteAttemptsExceeded(f'MAX_ATTEMPTS_EXHAUSTED:{route_id}:{self.config.max_attempts_on_route}')
+        exc=RouteAttemptsExceeded(f'MAX_ATTEMPTS_EXHAUSTED:{route_id}:{self.config.max_attempts_on_route}'); exc.results=results; raise exc
     def dispatch(self,evidence_id: str,payload: dict[str,Any])->dict[str,Any]:
         if not isinstance(evidence_id,str) or not evidence_id.strip(): raise RuntimeBlocked('EVIDENCE_ID_REQUIRED')
         if not isinstance(payload,dict): raise RuntimeBlocked('PAYLOAD_MUST_BE_OBJECT')
@@ -45,7 +47,8 @@ class RuntimeController:
                     result,attempts=self._run_route(route_id,payload); route_results.extend(attempts)
                     if result.ok: selected=result; break
                 except RouteAttemptsExceeded as exc:
-                    route_results.append(RouteResult(route_id,False,error=str(exc)))
+                    attempts=getattr(exc,'results',None) or [RouteResult(route_id,False,error=str(exc))]
+                    route_results.extend(attempts)
             success=selected is not None
             final={'evidence_id':evidence_id,'success':success,'selected_route':selected.route_id if selected else None,'attempts':[{'route_id':r.route_id,'ok':r.ok,'error':r.error,'returncode':r.returncode} for r in route_results]}
             self.ledger.append('DISPATCH_FINISHED',{**final,'evidence_id':evidence_id+':result','correlation_id':evidence_id})

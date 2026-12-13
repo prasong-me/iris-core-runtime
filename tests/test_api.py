@@ -147,3 +147,24 @@ def test_configuration_web_cors_preflight(tmp_path):
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://configuration-web.vercel.app"
+
+
+def test_run_rejects_unbounded_attempt_budget(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    body = request_body()
+    body["max_attempts_on_route"] = 100000
+    response = client.post("/run", headers={"Authorization": "Bearer test-secret"}, json=body)
+    assert response.status_code == 422
+
+
+def test_state_entries_come_from_ledger_interface(tmp_path):
+    from iris_core_runtime.evidence import EvidenceLedger
+
+    ledger = EvidenceLedger(tmp_path)
+    for index in range(3):
+        ledger.append("EVENT", {"evidence_id": f"ev-{index}"})
+    recent = ledger.read_recent(2)
+    assert [entry["payload"]["evidence_id"] for entry in recent] == ["ev-1", "ev-2"]
+    assert ledger.read_recent(0)[-1]["payload"]["evidence_id"] == "ev-2"
+    assert len(ledger.read_recent(1000)) == 3

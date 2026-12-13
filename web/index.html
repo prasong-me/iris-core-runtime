@@ -65,7 +65,7 @@
         <div class="panel-heading"><div><div class="eyebrow">02 / INTEGRATE</div><h2>MCP endpoint</h2></div><span class="panel-tag">STREAMABLE HTTP</span></div>
         <p class="panel-copy">Point an MCP client at the runtime and it sees the catalog above. The client authorizes through OAuth consent; it never receives the runtime API token, so nothing sensitive is held on the caller side.</p>
         <div class="mcp-grid">
-          <label class="field"><span>MCP endpoint</span><code class="code-line" id="mcp-endpoint">https://your-runtime-service.onrender.com/mcp</code></label>
+          <label class="field"><span>MCP endpoint</span><code class="code-line" id="mcp-endpoint">https://iris-core-runtime.vercel.app/mcp</code></label>
           <label class="field"><span>Protected resource metadata</span><code class="code-line">/.well-known/oauth-protected-resource</code></label>
           <label class="field"><span>Authorization server metadata</span><code class="code-line">/.well-known/oauth-authorization-server</code></label>
           <label class="field"><span>Tool schema (public)</span><code class="code-line">/tools</code></label>
@@ -77,7 +77,7 @@
         <div class="panel-heading"><div><div class="eyebrow">03 / CONNECT</div><h2>API connection</h2></div><span class="panel-tag">HTTPS ONLY</span></div>
         <div class="form-grid">
           <label class="field field-wide">Runtime API base URL
-            <input id="api-base" type="url" inputmode="url" placeholder="https://your-runtime-service.onrender.com" autocomplete="url">
+            <input id="api-base" type="url" inputmode="url" value="https://iris-core-runtime.vercel.app" placeholder="https://iris-core-runtime.vercel.app" autocomplete="url">
             <small>Enter the deployed API origin. Do not include /health or /run.</small>
           </label>
           <label class="field">Operator bearer token

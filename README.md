@@ -49,7 +49,7 @@ The static operator console lives in `web/` and is published through GitHub Page
 ## Render deployment
 
 - **Status:** Render deployment is live.
-- **Public Runtime API:** https://iris-core-runtime.onrender.com
+- **Public Runtime API:** https://iris-core-runtime.vercel.app
 - **Render Service:** `iris-core-runtime`
 - **Render Service ID:** `srv-dcerqtetlv9c73bg6ik0`
 - **Deployed branch:** `main`

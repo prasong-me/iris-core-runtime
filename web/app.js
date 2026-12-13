@@ -200,7 +200,7 @@ function syncMcpEndpoint() {
   const raw = baseInput.value.trim().replace(/\/+$/, "");
   const target = $("mcp-endpoint");
   if (!raw) {
-    target.textContent = "https://your-runtime-service.onrender.com/mcp";
+    target.textContent = "https://iris-core-runtime.vercel.app/mcp";
     showFeedback("mcp-feedback", "Set the API base URL below to resolve the full endpoint.");
     return;
   }

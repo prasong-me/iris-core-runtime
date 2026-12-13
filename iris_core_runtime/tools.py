@@ -1,0 +1,232 @@
+"""Server-owned tool catalog.
+
+The runtime holds every credential and every executable route definition.
+Callers (an operator console or an AI client over MCP) name a tool and pass
+arguments; they never supply a command, a callable, or a key. That boundary is
+what keeps tools usable by an AI without handing it anything to carry.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from .controller import RuntimeConfig, RuntimeController
+from .errors import RuntimeBlocked
+from .routes import RouteSpec
+from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
+
+SERVICE_NAME = "iris-core-runtime"
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """Everything a tool needs to act on behalf of a caller.
+
+    ``resolve_scope`` returns the jailed workspace for a scope id and is the
+    only way a tool reaches storage, so scope isolation stays in one place.
+    """
+
+    resolve_scope: Callable[[str], Any]
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    handler: Callable[[ToolContext, dict[str, Any]], Any]
+
+    def public_definition(self) -> dict[str, Any]:
+        return {"name": self.name, "description": self.description, "inputSchema": self.input_schema}
+
+
+def _require_object(arguments: Any) -> dict[str, Any]:
+    if not isinstance(arguments, dict):
+        raise RuntimeBlocked("TOOL_ARGUMENTS_MUST_BE_OBJECT")
+    return arguments
+
+
+def _string_arg(arguments: dict[str, Any], key: str, default: str | None = None) -> str:
+    value = arguments.get(key, default)
+    if not isinstance(value, str) or not value.strip():
+        raise RuntimeBlocked(f"TOOL_ARGUMENT_REQUIRED:{key}")
+    return value
+
+
+def _positive_int(arguments: dict[str, Any], key: str, default: int) -> int:
+    value = arguments.get(key, default)
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise RuntimeBlocked(f"TOOL_ARGUMENT_INVALID:{key}")
+    return min(value, 100)
+
+
+def server_routes() -> dict[str, RouteSpec]:
+    """Route definitions come from the deployment, never from the caller."""
+    raw = os.getenv("IRIS_ROUTES", "").strip()
+    if not raw:
+        raise RuntimeBlocked("IRIS_ROUTES_NOT_CONFIGURED")
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeBlocked(f"IRIS_ROUTES_INVALID_JSON: {exc}") from exc
+    if not isinstance(parsed, dict) or not parsed:
+        raise RuntimeBlocked("IRIS_ROUTES_MUST_BE_OBJECT")
+    routes: dict[str, RouteSpec] = {}
+    for route_id, spec in parsed.items():
+        if not isinstance(route_id, str) or not isinstance(spec, dict) or not isinstance(spec.get("kind"), str):
+            raise RuntimeBlocked(f"IRIS_ROUTES_INVALID_ROUTE:{route_id}")
+        config = spec.get("config", {})
+        if not isinstance(config, dict):
+            raise RuntimeBlocked(f"IRIS_ROUTES_INVALID_CONFIG:{route_id}")
+        routes[route_id] = RouteSpec(route_id=route_id, kind=spec["kind"], config=config)
+    return routes
+
+
+def dispatch_config() -> RuntimeConfig:
+    routes = server_routes()
+    primary = os.getenv("IRIS_PRIMARY_ROUTE", "").strip()
+    secondary = os.getenv("IRIS_SECONDARY_ROUTE", "").strip()
+    attempts_raw = os.getenv("IRIS_MAX_ATTEMPTS", "1").strip()
+    try:
+        attempts = int(attempts_raw)
+    except ValueError as exc:
+        raise RuntimeBlocked(f"IRIS_MAX_ATTEMPTS_INVALID: {attempts_raw}") from exc
+    return RuntimeConfig(
+        two_tier_mode=True,
+        primary_route=primary,
+        secondary_route=secondary,
+        max_attempts_on_route=min(max(attempts, 1), 10),
+        routes=routes,
+    )
+
+
+def ping(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    _require_object(arguments)
+    return {"status": "ok", "service": SERVICE_NAME}
+
+
+def read_state(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    limit = _positive_int(arguments, "limit", 20)
+    ledger = get_ledger(ctx.resolve_scope(scope_id), scope_id)
+    verification = ledger.verify()
+    entries = ledger.read_recent(limit)
+    return {
+        "scope_id": scope_id,
+        "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
+        "exists": verification["entries"] > 0,
+        "ledger": verification,
+        "entries": entries,
+        "latest": entries[-1] if entries else None,
+    }
+
+
+def dispatch(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    evidence_id = _string_arg(arguments, "evidence_id")
+    payload = arguments.get("payload")
+    if not isinstance(payload, dict):
+        raise RuntimeBlocked("TOOL_ARGUMENT_REQUIRED:payload")
+    scoped_workspace = ctx.resolve_scope(scope_id)
+    config = dispatch_config()
+    controller = RuntimeController(scoped_workspace, config)
+    controller.ledger = get_ledger(scoped_workspace, scope_id)
+    return {"scope_id": scope_id, **controller.dispatch(evidence_id, payload)}
+
+
+def list_summaries(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    limit = _positive_int(arguments, "limit", 20)
+    items = get_summary_store(ctx.resolve_scope(scope_id)).list_summaries(scope_id, limit)
+    return {"scope_id": scope_id, "count": len(items), "summaries": items}
+
+
+def save_summary(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    window_id = _string_arg(arguments, "window_id")
+    summary_text = _string_arg(arguments, "summary_text")
+    refs = arguments.get("artifact_refs", [])
+    if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
+        raise RuntimeBlocked("TOOL_ARGUMENT_INVALID:artifact_refs")
+    saved = get_summary_store(ctx.resolve_scope(scope_id)).save_summary(scope_id, window_id, summary_text, refs)
+    return {"status": "saved", **saved}
+
+
+def build_catalog(ctx: ToolContext) -> dict[str, ToolSpec]:
+    scope_field = {"type": "string", "description": "Workspace scope id. Defaults to 'default'."}
+    specs = [
+        ToolSpec(
+            name="iris_ping",
+            description="Verify the IRIS Core Runtime MCP connection is live.",
+            input_schema={"type": "object", "properties": {}},
+            handler=ping,
+        ),
+        ToolSpec(
+            name="iris_state",
+            description="Read the verified evidence ledger and recent entries for a scope.",
+            input_schema={
+                "type": "object",
+                "properties": {"scope_id": scope_field, "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+            },
+            handler=read_state,
+        ),
+        ToolSpec(
+            name="iris_dispatch",
+            description=(
+                "Run the deployment's configured two-tier dispatch for a payload. "
+                "Routes and credentials are held by the runtime; the caller supplies only the work."
+            ),
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "evidence_id": {"type": "string", "description": "Unique evidence id; replays are rejected."},
+                    "scope_id": scope_field,
+                    "payload": {"type": "object", "description": "Work item handed to the primary route."},
+                },
+                "required": ["evidence_id", "payload"],
+            },
+            handler=dispatch,
+        ),
+        ToolSpec(
+            name="iris_summaries",
+            description="List rolling window summaries stored for a scope.",
+            input_schema={
+                "type": "object",
+                "properties": {"scope_id": scope_field, "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+            },
+            handler=list_summaries,
+        ),
+        ToolSpec(
+            name="iris_summary_save",
+            description="Persist a rolling window summary for a scope.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "scope_id": scope_field,
+                    "window_id": {"type": "string"},
+                    "summary_text": {"type": "string"},
+                    "artifact_refs": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["window_id", "summary_text"],
+            },
+            handler=save_summary,
+        ),
+    ]
+    return {spec.name: spec for spec in specs}
+
+
+def catalog_definitions(ctx: ToolContext) -> list[dict[str, Any]]:
+    return [spec.public_definition() for spec in build_catalog(ctx).values()]
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+
+    print(json.dumps({"service": SERVICE_NAME, "tools": catalog_definitions(ToolContext(resolve_scope=lambda _: Path(".")))}, indent=2))

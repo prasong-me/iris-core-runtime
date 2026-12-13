@@ -116,3 +116,99 @@ $("copy-response").addEventListener("click", async () => {
 baseInput.addEventListener("input", () => {
   setHealth(baseInput.value.trim() ? "Not checked" : "Not configured", "pending");
 });
+
+/* ---- Tool catalog -------------------------------------------------------
+   The console shows the same tool definitions the runtime publishes, so an
+   operator can see exactly what an AI client is able to call. No credential
+   is needed to render this: it is a static copy of the server catalog. */
+
+const toolGrid = $("tool-grid");
+const toolCount = $("tool-count");
+
+function schemaSummary(schema) {
+  const required = (schema && schema.required) || [];
+  const properties = (schema && schema.properties) || {};
+  const names = Object.keys(properties);
+  if (!names.length) return "No arguments";
+  return names.map((name) => (required.includes(name) ? name : name + "?")).join(", ");
+}
+
+function renderTool(tool) {
+  const card = document.createElement("article");
+  card.className = "tool-card";
+
+  const head = document.createElement("div");
+  head.className = "tool-head";
+  const name = document.createElement("code");
+  name.className = "tool-name";
+  name.textContent = tool.name;
+  const args = document.createElement("span");
+  args.className = "tool-args";
+  args.textContent = schemaSummary(tool.inputSchema);
+  head.append(name, args);
+
+  const copy = document.createElement("p");
+  copy.className = "tool-copy";
+  copy.textContent = tool.description;
+
+  const details = document.createElement("details");
+  details.className = "tool-schema";
+  const summary = document.createElement("summary");
+  summary.textContent = "Input schema";
+  const pre = document.createElement("pre");
+  pre.textContent = JSON.stringify(tool.inputSchema, null, 2);
+  details.append(summary, pre);
+
+  card.append(head, copy, details);
+  return card;
+}
+
+function renderCatalog(catalog) {
+  const tools = Array.isArray(catalog.tools) ? catalog.tools : [];
+  toolGrid.replaceChildren();
+  if (!tools.length) {
+    const empty = document.createElement("div");
+    empty.className = "tool-empty";
+    empty.textContent = "The runtime published no tools.";
+    toolGrid.append(empty);
+    toolCount.textContent = "0";
+    return;
+  }
+  tools.forEach((tool) => toolGrid.append(renderTool(tool)));
+  toolCount.textContent = String(tools.length);
+  showFeedback("tools-feedback", "Loaded " + tools.length + " server-owned tools. Each runs with runtime-held credentials.", "success");
+}
+
+async function loadCatalog() {
+  try {
+    const response = await fetch("./tools.json", { headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    renderCatalog(await response.json());
+  } catch (error) {
+    toolGrid.replaceChildren();
+    const empty = document.createElement("div");
+    empty.className = "tool-empty";
+    empty.textContent = "Tool catalog unavailable: " + error.message;
+    toolGrid.append(empty);
+    showFeedback("tools-feedback", "Could not load tools.json. Serve the console over HTTP rather than opening the file directly.", "error");
+  }
+}
+
+/* ---- MCP endpoint panel ------------------------------------------------- */
+
+function syncMcpEndpoint() {
+  const raw = baseInput.value.trim().replace(/\/+$/, "");
+  const target = $("mcp-endpoint");
+  if (!raw) {
+    target.textContent = "https://your-runtime-service.onrender.com/mcp";
+    showFeedback("mcp-feedback", "Set the API base URL below to resolve the full endpoint.");
+    return;
+  }
+  target.textContent = raw + "/mcp";
+  showFeedback("mcp-feedback", "Clients authorize through OAuth consent at " + raw + "/oauth/authorize.", "success");
+}
+
+baseInput.addEventListener("input", syncMcpEndpoint);
+
+loadCatalog();
+syncMcpEndpoint();

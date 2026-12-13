@@ -1,0 +1,103 @@
+{
+  "service": "iris-core-runtime",
+  "tools": [
+    {
+      "name": "iris_ping",
+      "description": "Verify the IRIS Core Runtime MCP connection is live.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "iris_state",
+      "description": "Read the verified evidence ledger and recent entries for a scope.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "iris_dispatch",
+      "description": "Run the deployment's configured two-tier dispatch for a payload. Routes and credentials are held by the runtime; the caller supplies only the work.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "evidence_id": {
+            "type": "string",
+            "description": "Unique evidence id; replays are rejected."
+          },
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "payload": {
+            "type": "object",
+            "description": "Work item handed to the primary route."
+          }
+        },
+        "required": [
+          "evidence_id",
+          "payload"
+        ]
+      }
+    },
+    {
+      "name": "iris_summaries",
+      "description": "List rolling window summaries stored for a scope.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "iris_summary_save",
+      "description": "Persist a rolling window summary for a scope.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "window_id": {
+            "type": "string"
+          },
+          "summary_text": {
+            "type": "string"
+          },
+          "artifact_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "window_id",
+          "summary_text"
+        ]
+      }
+    }
+  ]
+}

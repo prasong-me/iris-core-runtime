@@ -9,6 +9,30 @@ A fail-closed two-tier dispatcher with concrete command, HTTPS JSON, and Python 
 - Route adapters are real executors, not `ROUTE_1..3` mocks. Command execution does not use a shell; HTTP requires HTTPS.
 - All runtime-owned paths are resolved inside the workspace jail.
 
+## Tool catalog
+
+`iris_core_runtime/tools.py` is the single source of truth for what a caller can run. The server serves it at `GET /tools`, the MCP endpoint uses it for `tools/list` and `tools/call`, and `web/tools.json` is the published copy the console renders. A test fails if that copy drifts from the registry.
+
+| Tool | Purpose |
+|---|---|
+| `iris_ping` | Verify the MCP connection |
+| `iris_state` | Read the verified evidence ledger for a scope |
+| `iris_dispatch` | Run the deployment's configured two-tier dispatch |
+| `iris_summaries` | List rolling window summaries for a scope |
+| `iris_summary_save` | Persist a rolling window summary |
+
+Callers name a tool, a scope, and a payload. They never supply a command, a callable, or a key: `iris_dispatch` reads its routes from the deployment, so an AI client holding an MCP token cannot choose what executes.
+
+### MCP dispatch configuration
+
+`iris_dispatch` fails closed unless the deployment supplies its routes:
+
+- `IRIS_ROUTES` — JSON object of route definitions, e.g. `{"primary": {"kind": "http_json", "config": {"url": "https://..."}}}`.
+- `IRIS_PRIMARY_ROUTE` and `IRIS_SECONDARY_ROUTE` — route ids inside that object.
+- `IRIS_MAX_ATTEMPTS` — attempts per route, capped at 10.
+
+`IRIS_API_TOKEN` stays server-side. MCP clients authorize through OAuth consent and never receive it.
+
 ## Tests
 
 Run `pytest -q tests`.

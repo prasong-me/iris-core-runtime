@@ -17,6 +17,7 @@ from .errors import PathJailViolation, RuntimeBlocked
 from .routes import RouteSpec
 from .security import jailed_path
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
+from .tools import ToolContext, build_catalog
 from .oauth import OAuthStore, create_oauth_router
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -69,6 +70,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     console_dir = web_dir or (Path(__file__).resolve().parents[1] / "web")
     oauth_store = OAuthStore()
     app.include_router(create_oauth_router(oauth_store))
+    tool_context = ToolContext(resolve_scope=lambda scope_id: _resolve_scope_workspace(runtime_workspace, scope_id))
+    tool_catalog = build_catalog(tool_context)
 
     async def require_bearer(authorization: str | None = Header(default=None)) -> None:
         expected = os.getenv("IRIS_API_TOKEN")
@@ -81,6 +84,15 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/tools")
+    async def list_tools() -> dict[str, Any]:
+        """Public catalog of what an MCP client can call. Schemas only, no secrets."""
+        return {
+            "service": "iris-core-runtime",
+            "mcp_endpoint": "/mcp",
+            "tools": [spec.public_definition() for spec in tool_catalog.values()],
+        }
 
     @app.post("/run", dependencies=[Depends(require_bearer)])
     async def run(request: RunRequest) -> dict[str, Any]:
@@ -185,9 +197,17 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         if method == "initialize":
             return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "iris-core-runtime-mcp", "version": "1.0.3"}, "capabilities": {"tools": {"listChanged": False}}}}, headers={"Mcp-Session-Id": sid})
         if method == "tools/list":
-            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": [{"name": "iris_ping", "description": "Verify live IRIS Core Runtime MCP connection.", "inputSchema": {"type": "object", "properties": {}}}]}}, headers={"Mcp-Session-Id": sid})
-        if method == "tools/call" and params.get("name") == "iris_ping":
-            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps({"status": "ok", "service": "iris-core-runtime"})}]}}, headers={"Mcp-Session-Id": sid})
+            tools = [spec.public_definition() for spec in tool_catalog.values()]
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}, headers={"Mcp-Session-Id": sid})
+        if method == "tools/call":
+            spec = tool_catalog.get(params.get("name") or "")
+            if spec is None:
+                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"Unknown tool: {params.get('name')}"}}, headers={"Mcp-Session-Id": sid})
+            try:
+                result = spec.handler(tool_context, params.get("arguments") or {})
+            except Exception as exc:
+                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": f"{type(exc).__name__}: {exc}"}}, headers={"Mcp-Session-Id": sid})
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}]}}, headers={"Mcp-Session-Id": sid})
         return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}, headers={"Mcp-Session-Id": sid})
 
     if console_dir.is_dir():

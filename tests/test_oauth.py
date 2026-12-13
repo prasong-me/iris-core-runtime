@@ -129,3 +129,85 @@ def test_bearer_signed_with_public_default_key_is_rejected(monkeypatch, tmp_path
     signature = hmac.new(b"iris-ephemeral-oauth-key", raw.encode(), hashlib.sha256).hexdigest()[:16]
     response = client.get("/mcp", headers={"Authorization": f"Bearer iris_mcp_{raw}.{signature}"})
     assert response.status_code == 401
+
+
+def _cold_start(store) -> None:
+    """Drop everything a process restart would drop, keeping only the secrets."""
+    store.clients.clear()
+    store.auth_codes.clear()
+    store.tokens.clear()
+    store.refresh_tokens.clear()
+    store.used_refresh.clear()
+
+
+def test_connector_survives_restart_without_reregistering(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    redirect_uri = "https://claude.example/api/mcp/auth_callback"
+    client_id = _register(client, redirect_uri)
+
+    _cold_start(app.state.oauth_store)
+
+    verifier = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz"
+    code = _authorization_code(client, client_id, redirect_uri, verifier)
+    token = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert token.status_code == 200, token.text
+
+
+def test_refresh_token_survives_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    redirect_uri = "https://client.example/callback"
+    client_id = _register(client, redirect_uri)
+    verifier = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz"
+    code = _authorization_code(client, client_id, redirect_uri, verifier)
+    first = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": verifier,
+        },
+    )
+    assert first.status_code == 200, first.text
+    refresh_token = first.json()["refresh_token"]
+
+    _cold_start(app.state.oauth_store)
+
+    refreshed = client.post(
+        "/oauth/token",
+        data={"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": client_id},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["access_token"].startswith("iris_mcp_")
+
+
+def test_tampered_client_id_is_rejected(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    client_id = _register(client, "https://client.example/callback")
+    tampered = client_id[:-1] + ("A" if client_id[-1] != "A" else "B")
+    response = client.post(
+        "/oauth/authorize",
+        data={
+            "client_id": tampered,
+            "redirect_uri": "https://client.example/callback",
+            "code_challenge": _challenge("verifier-0123456789-abcdefghijklmnopqrstuvwxyz"),
+            "scope": "iris:mcp",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 400

@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IRIS Core Runtime · คู่มือการใช้งาน MCP</title>
+  <meta name="description" content="คู่มือเชื่อมต่อ IRIS Core Runtime MCP จากมือถือ พร้อมวิธีตั้งค่าและเรียกใช้เครื่องมือ">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .guide-body{max-width:880px}
+    .guide-body h2{font:600 20px 'Space Grotesk';margin:0 0 4px}
+    .guide-body h3{font:600 15px 'Space Grotesk';margin:22px 0 8px;color:#dce6f7}
+    .guide-body p,.guide-body li{color:var(--muted);font-size:13px;line-height:1.75}
+    .guide-body ul,.guide-body ol{margin:8px 0;padding-left:22px}
+    .guide-body li{margin:5px 0}
+    .guide-body strong{color:#e6eeff}
+    .step-list{counter-reset:step;list-style:none;padding-left:0}
+    .step-list li{position:relative;padding-left:38px;margin:14px 0}
+    .step-list li::before{counter-increment:step;content:counter(step);position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;background:#17273f;border:1px solid #2f4a6b;color:var(--cyan);font:600 11px 'DM Mono';display:grid;place-items:center}
+    .table-wrap{overflow-x:auto;margin:14px 0;border:1px solid #22304a;border-radius:9px}
+    table{width:100%;border-collapse:collapse;min-width:520px}
+    th,td{text-align:left;padding:11px 13px;border-bottom:1px solid #1c2942;font-size:12px;vertical-align:top}
+    th{background:#111d30;color:#9fb3d0;font:500 10px 'DM Mono';letter-spacing:1.2px;text-transform:uppercase}
+    td{color:#b7c6dd;line-height:1.6}
+    tr:last-child td{border-bottom:0}
+    .yes{color:var(--green)}
+    .no{color:var(--red)}
+    .warn{border-left:3px solid var(--amber);background:#1c1a12;padding:13px 15px;border-radius:0 8px 8px 0;margin:14px 0}
+    .warn p{margin:0;color:#e6d5ae}
+    .note{border-left:3px solid #31545c;background:#0f1e26;padding:13px 15px;border-radius:0 8px 8px 0;margin:14px 0}
+    .note p{margin:0;color:#a9cfd2}
+    .src-list{padding-left:18px}
+    .src-list li{font-size:12px}
+    .src-list a{color:#8fd8d3;text-decoration:none;word-break:break-all}
+    .src-list a:hover{text-decoration:underline}
+    .top-link{display:inline-block;margin-bottom:18px;color:var(--cyan);font-size:12px;text-decoration:none}
+    .top-link:hover{text-decoration:underline}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="index.html">
+        <span class="brand-mark">I</span>
+        <span><strong>IRIS</strong><small>CORE RUNTIME</small></span>
+      </a>
+      <div class="side-label">WORKSPACE</div>
+      <a class="nav-item" href="index.html#overview"><span class="nav-icon">◫</span> Overview</a>
+      <a class="nav-item" href="index.html#tools"><span class="nav-icon">◈</span> Tools</a>
+      <a class="nav-item" href="index.html#mcp"><span class="nav-icon">⌁</span> MCP endpoint</a>
+      <a class="nav-item active" href="guide.html"><span class="nav-icon">≡</span> Guide</a>
+      <div class="sidebar-bottom">
+        <span class="live-dot"></span> Client-side console
+        <small>ไม่มีคีย์ลับฝั่งผู้ใช้</small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div class="breadcrumb">IRIS<span>/</span>Guide</div>
+        <div class="topbar-right">
+          <span class="secure-pill">● MCP STDIO-FREE</span>
+          <span class="version">WEB UI 1.2</span>
+        </div>
+      </div>
+
+      <div class="page-heading">
+        <div>
+          <div class="eyebrow">DOCS / USAGE</div>
+          <h1>คู่มือใช้งานจากมือถือ</h1>
+          <p>เชื่อมต่อ IRIS Core Runtime เข้ากับแอป AI บนโทรศัพท์ แล้วเรียกใช้เครื่องมือได้โดยไม่ต้องถือคีย์ใด ๆ</p>
+        </div>
+      </div>
+
+      <div class="guide-body">
+        <a class="top-link" href="index.html">← กลับไปหน้าคอนโซล</a>
+
+        <section class="panel">
+          <div class="eyebrow">01 / ENDPOINTS</div>
+          <h2>ค่าที่ต้องใช้</h2>
+          <p>คัดลอกเฉพาะค่าแรกไปวางในช่อง MCP server URL ของแอป ส่วนที่เหลือระบบจะค้นหาเองจาก metadata</p>
+          <div class="mcp-grid">
+            <div>
+              <div class="side-label">MCP ENDPOINT</div>
+              <code class="code-line">https://iris-core-runtime.onrender.com/mcp</code>
+            </div>
+            <div>
+              <div class="side-label">PROTECTED RESOURCE METADATA</div>
+              <code class="code-line">/.well-known/oauth-protected-resource</code>
+            </div>
+            <div>
+              <div class="side-label">AUTHORIZATION SERVER</div>
+              <code class="code-line">/.well-known/oauth-authorization-server</code>
+            </div>
+            <div>
+              <div class="side-label">TOOL CATALOG</div>
+              <code class="code-line">/tools</code>
+            </div>
+          </div>
+          <p style="margin-top:14px">การยืนยันตัวตนเป็น <span class="code-inline">OAuth 2.1 + PKCE (S256)</span> และรองรับ <span class="code-inline">Dynamic Client Registration</span> แปลว่าแอปส่วนใหญ่ลงทะเบียนตัวเองได้อัตโนมัติ ไม่ต้องสร้างคีย์ล่วงหน้า</p>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">02 / PLATFORMS</div>
+          <h2>แพลตฟอร์มไหนใช้จากมือถือได้</h2>
+          <p>สรุปจากเอกสารทางการของแต่ละเจ้า ณ ธันวาคม 2026</p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>แพลตฟอร์ม</th><th>เพิ่ม connector ที่ไหน</th><th>ใช้บนมือถือ</th><th>หมายเหตุ</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Claude</strong> (iOS / Android)</td>
+                  <td>claude.ai → Customize → Connectors → Add custom connector</td>
+                  <td class="yes">ได้</td>
+                  <td>เพิ่มบนเว็บหรือเดสก์ท็อปก่อน แล้ว connector จะไปปรากฏบนมือถือเอง การติดตั้งบนมือถือยังเป็น beta</td>
+                </tr>
+                <tr>
+                  <td><strong>Perplexity</strong> (iOS / Android / Mac)</td>
+                  <td>Plugins → Add custom → Add MCP connector → Remote</td>
+                  <td class="yes">ได้</td>
+                  <td>ตั้ง Authentication เป็น OAuth และ Transport เป็น Streamable HTTP การ์ด connector จะแสดงในแท็บ Installed บนแอป</td>
+                </tr>
+                <tr>
+                  <td><strong>Gemini</strong> (iOS / Android)</td>
+                  <td>gemini.google.com → Settings → Connected Apps → Add a custom app</td>
+                  <td class="yes">ได้</td>
+                  <td>เพิ่มได้เฉพาะบนเว็บ แต่ใช้งานต่อบนมือถือได้ จำกัดเฉพาะบัญชีส่วนตัว อายุ 18+ และผู้ใช้ในสหรัฐฯ</td>
+                </tr>
+                <tr>
+                  <td><strong>ChatGPT</strong></td>
+                  <td>Plugins → Add custom MCP server</td>
+                  <td class="no">ไม่ได้</td>
+                  <td>การเพิ่ม MCP server ทำได้เฉพาะบนเว็บ แอปมือถือใช้ได้เฉพาะปลั๊กอินที่อยู่ในไดเรกทอรีแล้ว</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="note">
+            <p>ทุกแพลตฟอร์มเชื่อมต่อจากคลาวด์ของผู้ให้บริการ ไม่ใช่จากตัวเครื่อง ดังนั้นเซิร์ฟเวอร์ต้องเข้าถึงได้จากอินเทอร์เน็ตผ่าน HTTPS พอร์ต 443 เท่านั้น เซิร์ฟเวอร์ที่รันอยู่ในเครื่องหรือหลัง VPN จะต่อจากมือถือไม่ได้</p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">03 / SETUP</div>
+          <h2>ขั้นตอนเชื่อมต่อ</h2>
+          <ol class="step-list">
+            <li><strong>คัดลอก MCP URL</strong> จากหัวข้อแรก แล้วเปิดแอปที่เลือกบนมือถือหรือเว็บ</li>
+            <li><strong>วาง URL ในช่อง connector</strong> ตั้งชื่อเป็น IRIS แล้วเลือกการยืนยันตัวตนเป็น OAuth</li>
+            <li><strong>กด Continue หรือ Connect</strong> ระบบจะพาไปหน้า Authorize ของ IRIS ในเบราว์เซอร์</li>
+            <li><strong>กด Approve Access</strong> แล้วรอจนกลับมาที่แอป แปลว่าเชื่อมต่อสำเร็จ</li>
+            <li><strong>เปิด connector ในแชท</strong> บางแอปต้องกดเปิดรายบทสนทนาจากเมนู + หรือ @</li>
+            <li><strong>ลองสั่งงาน</strong> เช่น "ตรวจสถานะ IRIS ให้หน่อย" แล้วดูว่าเครื่องมือ iris_state ถูกเรียกจริง</li>
+          </ol>
+          <div class="warn">
+            <p>ถ้าแอปถามหา Client ID / Secret แปลว่าไม่ได้ทำ Dynamic Client Registration ให้ปล่อยว่างไว้ก่อน แล้วกลับมาเริ่มขั้นตอนที่ 2 ใหม่ ระบบนี้ออกแบบให้ลงทะเบียนอัตโนมัติ</p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">04 / TOOLS</div>
+          <h2>เครื่องมือที่เรียกได้</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>ชื่อเครื่องมือ</th><th>ทำอะไร</th><th>ใช้เมื่อ</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><span class="code-inline">iris_ping</span></td><td>ตรวจว่าเชื่อมต่อ MCP ได้จริง</td><td>ทดสอบหลังตั้งค่าเสร็จ</td></tr>
+                <tr><td><span class="code-inline">iris_state</span></td><td>อ่านหลักฐานที่ยืนยันแล้วและรายการล่าสุดของ scope</td><td>อยากรู้ว่าสถานะปัจจุบันเป็นอย่างไร</td></tr>
+                <tr><td><span class="code-inline">iris_dispatch</span></td><td>ยิงงานเข้าเส้นทางที่เซิร์ฟเวอร์กำหนดไว้ พร้อม fallback</td><td>ต้องการให้รันงานจริงหนึ่งครั้ง</td></tr>
+                <tr><td><span class="code-inline">iris_summaries</span></td><td>ดึงสรุปที่บันทึกไว้ของ scope</td><td>ทบทวนผลงานที่ผ่านมา</td></tr>
+                <tr><td><span class="code-inline">iris_summary_save</span></td><td>บันทึกสรุปใหม่แบบ append-only</td><td>ปิดงานแล้วอยากเก็บหลักฐาน</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>สิ่งที่ AI ทำแทนคุณไม่ได้</h3>
+          <ul>
+            <li><span class="code-inline">iris_dispatch</span> ไม่รับค่า <span class="code-inline">routes</span> จากผู้เรียก ผู้เรียกกำหนดได้แค่งานกับ scope ส่วนเส้นทางและคีย์ถูกตัดสินฝั่งเซิร์ฟเวอร์</li>
+            <li>AI มองไม่เห็น environment variable หรือไฟล์ตั้งค่าใด ๆ ของ runtime</li>
+            <li>ทุกครั้งที่บันทึกสรุปจะถูก hash ต่อกันเป็นหลักฐานย้อนหลังแก้ไม่ได้</li>
+          </ul>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">05 / SECURITY</div>
+          <h2>ทำไม AI ไม่ถือของ</h2>
+          <ul>
+            <li><strong>ไม่มีคีย์ในตัวโมเดล</strong> — สิ่งที่แอป AI ได้รับคือ URL กับ token ที่ออกให้หลังมีคนกดอนุมัติ ไม่ใช่ API token ของผู้ปฏิบัติการ</li>
+            <li><strong>คีย์อยู่ฝั่งเซิร์ฟเวอร์</strong> — เส้นทางและ credential ของปลายทางอยู่ใน process ของ runtime เท่านั้น</li>
+            <li><strong>ผู้ปฏิบัติการใช้คอนโซลแยก</strong> — ช่อง API token ในหน้าคอนโซลมีไว้สำหรับคนสั่งงานโดยตรง ไม่ใช่สำหรับ AI</li>
+            <li><strong>ถอนสิทธิ์ได้</strong> — ลบ connector ในแอปหรือ revoke token แล้วการเรียกครั้งถัดไปจะถูกปฏิเสธ</li>
+          </ul>
+          <div class="warn">
+            <p>ข้อจำกัดที่ยังเปิดอยู่: หน้าอนุมัติยังไม่ได้ผูกกับบัญชีผู้ใช้ ใครที่เข้าถึง URL ได้และลงทะเบียน client เองก็กดอนุมัติได้ ถ้าจะเปิดใช้กับงานจริงควรเพิ่มชั้นยืนยันตัวตนก่อนหน้า ปุ่มอนุมัติ</p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">06 / TROUBLESHOOTING</div>
+          <h2>แก้ปัญหาเบื้องต้น</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>อาการ</th><th>สาเหตุที่พบบ่อย</th><th>วิธีแก้</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>401 OAuth bearer token required</td><td>ยังไม่ได้ authorize หรือ token หมดอายุ</td><td> reconnect connector แล้วกดอนุมัติใหม่</td></tr>
+                <tr><td>Unknown client_id</td><td>เซิร์ฟเวอร์รีสตาร์ทแล้วลืมทะเบียน client</td><td>อัปเดตเป็นเวอร์ชันล่าสุดที่เก็บทะเบียนแบบลงนามไว้ในตัว client id</td></tr>
+                <tr><td>เชื่อมต่อไม่ติดเลย</td><td>URL ไม่ใช่ HTTPS พอร์ต 443 หรือเซิร์ฟเวอร์หลับ</td><td>ปลุกเซิร์ฟเวอร์ก่อน แล้วตรวจว่า /health ตอบ ok</td></tr>
+                <tr><td>ต่อได้แต่ไม่มีเครื่องมือ</td><td>deployment ยังไม่ถึงโค้ดล่าสุด</td><td>เปิด /tools ดู ถ้า 404 แปลว่าเซิร์ฟเวอร์ยังรันโค้ดเก่า</td></tr>
+                <tr><td>หลุดหลังไม่ได้ใช้สักพัก</td><td>โฮสต์ฟรี recycle process</td><td>ระบบออก refresh token แบบลงนามไว้แล้ว จึงต่อกลับได้เองโดยไม่ต้อง authorize ซ้ำ</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="eyebrow">07 / SOURCES</div>
+          <h2>แหล่งอ้างอิง</h2>
+          <ul class="src-list">
+            <li><a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude Help Center — Get started with custom connectors using remote MCP</a></li>
+            <li><a href="https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities">Claude Help Center — Use connectors to extend Claude's capabilities</a></li>
+            <li><a href="https://www.perplexity.ai/help-center/en/articles/13915507-adding-custom-remote-connectors">Perplexity Help Center — Adding Custom Remote Connectors</a></li>
+            <li><a href="https://support.google.com/gemini/answer/17209137">Google Help — Connect &amp; manage custom apps for Gemini Apps</a></li>
+            <li><a href="https://help.openai.com/articles/12584461">OpenAI Help Center — Connecting custom MCP servers in ChatGPT</a></li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="footer">
+        <span>IRIS CORE RUNTIME</span>
+        <span>FAIL-CLOSED EXECUTION · SERVER-OWNED TOOLS · EVIDENCE LEDGER</span>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

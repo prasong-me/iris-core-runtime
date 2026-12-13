@@ -165,27 +165,39 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         except RuntimeBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @app.post("/mcp")
-    async def mcp_endpoint(request_obj: Request, request: dict[str, Any]) -> dict[str, Any]:
+    @app.get("/mcp")
+    async def mcp_get(request_obj: Request):
+        from fastapi.responses import JSONResponse
         if not oauth_store.verify_bearer(request_obj.headers.get("authorization")):
             proto = request_obj.headers.get("x-forwarded-proto") or request_obj.url.scheme
             host = request_obj.headers.get("x-forwarded-host") or request_obj.headers.get("host") or request_obj.url.netloc
             base = f"{proto}://{host}".rstrip("/")
-            raise HTTPException(
-                status_code=401,
-                detail="OAuth bearer token required",
-                headers={"WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'},
-            )
+            raise HTTPException(status_code=401, detail="OAuth bearer token required", headers={"WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'})
+        return JSONResponse({"status": "ok", "transport": "streamable-http"}, status_code=200)
+
+    @app.post("/mcp")
+    async def mcp_endpoint(request_obj: Request, request: dict[str, Any]):
+        from fastapi.responses import JSONResponse, Response
+        if not oauth_store.verify_bearer(request_obj.headers.get("authorization")):
+            proto = request_obj.headers.get("x-forwarded-proto") or request_obj.url.scheme
+            host = request_obj.headers.get("x-forwarded-host") or request_obj.headers.get("host") or request_obj.url.netloc
+            base = f"{proto}://{host}".rstrip("/")
+            raise HTTPException(status_code=401, detail="OAuth bearer token required", headers={"WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'})
         req_id = request.get("id")
         method = request.get("method", "")
         params = request.get("params") or {}
+        sid = request_obj.headers.get("mcp-session-id") or "iris-session-1"
+        if method.startswith("notifications/"):
+            return Response(status_code=202, headers={"Mcp-Session-Id": sid})
+        if method == "ping":
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {}}, headers={"Mcp-Session-Id": sid})
         if method == "initialize":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "iris-core-runtime-mcp", "version": "1.0.0"}, "capabilities": {"tools": {}}}}
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "iris-core-runtime-mcp", "version": "1.0.3"}, "capabilities": {"tools": {"listChanged": False}}}}, headers={"Mcp-Session-Id": sid})
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": [{"name": "iris_ping", "description": "Verify live IRIS Core Runtime MCP connection.", "inputSchema": {"type": "object", "properties": {}}}]}}
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": [{"name": "iris_ping", "description": "Verify live IRIS Core Runtime MCP connection.", "inputSchema": {"type": "object", "properties": {}}}]}}, headers={"Mcp-Session-Id": sid})
         if method == "tools/call" and params.get("name") == "iris_ping":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps({"status": "ok", "service": "iris-core-runtime"})}]}}
-        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps({"status": "ok", "service": "iris-core-runtime"})}]}}, headers={"Mcp-Session-Id": sid})
+        return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}, headers={"Mcp-Session-Id": sid})
 
     if console_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")

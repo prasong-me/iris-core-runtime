@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +17,7 @@ from .errors import PathJailViolation, RuntimeBlocked
 from .routes import RouteSpec
 from .security import jailed_path
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
+from .oauth import OAuthStore, create_oauth_router
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -66,6 +67,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     )
     runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", ".iris-runtime"))
     console_dir = web_dir or (Path(__file__).resolve().parents[1] / "web")
+    oauth_store = OAuthStore()
+    app.include_router(create_oauth_router(oauth_store))
 
     async def require_bearer(authorization: str | None = Header(default=None)) -> None:
         expected = os.getenv("IRIS_API_TOKEN")
@@ -161,6 +164,28 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             return {"scope_id": scope_id, "count": len(items), "summaries": items}
         except RuntimeBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/mcp")
+    async def mcp_endpoint(request_obj: Request, request: dict[str, Any]) -> dict[str, Any]:
+        if not oauth_store.verify_bearer(request_obj.headers.get("authorization")):
+            proto = request_obj.headers.get("x-forwarded-proto") or request_obj.url.scheme
+            host = request_obj.headers.get("x-forwarded-host") or request_obj.headers.get("host") or request_obj.url.netloc
+            base = f"{proto}://{host}".rstrip("/")
+            raise HTTPException(
+                status_code=401,
+                detail="OAuth bearer token required",
+                headers={"WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"'},
+            )
+        req_id = request.get("id")
+        method = request.get("method", "")
+        params = request.get("params") or {}
+        if method == "initialize":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "iris-core-runtime-mcp", "version": "1.0.0"}, "capabilities": {"tools": {}}}}
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": [{"name": "iris_ping", "description": "Verify live IRIS Core Runtime MCP connection.", "inputSchema": {"type": "object", "properties": {}}}]}}
+        if method == "tools/call" and params.get("name") == "iris_ping":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps({"status": "ok", "service": "iris-core-runtime"})}]}}
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}
 
     if console_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")

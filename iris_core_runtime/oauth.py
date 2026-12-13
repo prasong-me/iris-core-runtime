@@ -169,6 +169,15 @@ def _verify_pkce_s256(code_verifier: str, code_challenge: str) -> bool:
     return hmac.compare_digest(encoded, code_challenge)
 
 
+def _consent_secret() -> str:
+    """Optional operator passphrase that gates the consent screen.
+
+    Unset by default so an operator can never lock themselves out of their own
+    runtime; when set, approving a client requires the passphrase.
+    """
+    return os.getenv("IRIS_CONSENT_SECRET", "")
+
+
 def _registered_client(store: OAuthStore, client_id: str, redirect_uri: str) -> Dict[str, Any]:
     """Fail closed unless the client is registered and owns this exact redirect URI."""
     record = store.clients.get(client_id) or store.decode_client(client_id)
@@ -229,7 +238,14 @@ def create_oauth_router(store: OAuthStore) -> APIRouter:
         if response_type != "code" or code_challenge_method != "S256" or not code_challenge:
             raise HTTPException(status_code=400, detail="PKCE S256 code_challenge is required")
         _registered_client(store, client_id, redirect_uri)
-        return HTMLResponse(f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize IRIS MCP</title></head><body style="font-family:-apple-system,sans-serif;background:#111;color:#fff;padding:24px;max-width:440px;margin:40px auto"><h2>IRIS Core Runtime MCP</h2><p>Client: <code>{html.escape(client_id)}</code></p><form method="post" action="/oauth/authorize"><input type="hidden" name="client_id" value="{html.escape(client_id)}"><input type="hidden" name="redirect_uri" value="{html.escape(redirect_uri)}"><input type="hidden" name="state" value="{html.escape(state)}"><input type="hidden" name="code_challenge" value="{html.escape(code_challenge)}"><input type="hidden" name="scope" value="{html.escape(scope)}"><button type="submit" style="width:100%;padding:14px;font-size:16px;border-radius:10px;border:0;background:#10a37f;color:#fff;font-weight:600">Approve Access</button></form></body></html>')
+        gate = ""
+        if _consent_secret():
+            gate = (
+                '<label style="display:block;margin:18px 0 6px;font-size:13px">Operator passphrase</label>'
+                '<input type="password" name="consent" required autocomplete="current-password" '
+                'style="width:100%;padding:12px;border-radius:9px;border:1px solid #2a3a56;background:#0a1323;color:#fff">'
+            )
+        return HTMLResponse(f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize IRIS MCP</title></head><body style="font-family:-apple-system,sans-serif;background:#111;color:#fff;padding:24px;max-width:440px;margin:40px auto"><h2>IRIS Core Runtime MCP</h2><p>Client: <code>{html.escape(client_id)}</code></p><form method="post" action="/oauth/authorize"><input type="hidden" name="client_id" value="{html.escape(client_id)}"><input type="hidden" name="redirect_uri" value="{html.escape(redirect_uri)}"><input type="hidden" name="state" value="{html.escape(state)}"><input type="hidden" name="code_challenge" value="{html.escape(code_challenge)}"><input type="hidden" name="scope" value="{html.escape(scope)}">{gate}<button type="submit" style="width:100%;padding:14px;font-size:16px;border-radius:10px;border:0;background:#10a37f;color:#fff;font-weight:600">Approve Access</button></form></body></html>')
 
     @router.post("/oauth/authorize")
     async def authorize_submit(request: Request) -> RedirectResponse:
@@ -238,6 +254,9 @@ def create_oauth_router(store: OAuthStore) -> APIRouter:
         if not client_id or not redirect_uri or not code_challenge:
             raise HTTPException(status_code=400, detail="Missing required fields")
         _registered_client(store, client_id, redirect_uri)
+        secret = _consent_secret()
+        if secret and not hmac.compare_digest(form.get("consent", ""), secret):
+            raise HTTPException(status_code=401, detail="Operator passphrase required")
         code = secrets.token_urlsafe(24)
         store.auth_codes[code] = {"client_id": client_id, "redirect_uri": redirect_uri, "code_challenge": code_challenge, "scope": scope, "exp": time.time() + 300}
         qs = urlencode({"code": code, **({"state": state} if state else {})})

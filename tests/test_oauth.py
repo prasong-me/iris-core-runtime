@@ -211,3 +211,63 @@ def test_tampered_client_id_is_rejected(monkeypatch, tmp_path):
         follow_redirects=False,
     )
     assert response.status_code == 400
+
+
+def _authorize(client, client_id, redirect_uri, verifier, consent=None):
+    data = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "code_challenge": _challenge(verifier),
+        "scope": "iris:mcp",
+    }
+    if consent is not None:
+        data["consent"] = consent
+    return client.post("/oauth/authorize", data=data, follow_redirects=False)
+
+
+def test_consent_passphrase_gates_approval(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_CONSENT_SECRET", "operator-only-passphrase")
+    client = TestClient(create_app(tmp_path))
+    redirect_uri = "https://client.example/callback"
+    client_id = _register(client, redirect_uri)
+    verifier = "verifier-0123456789-abcdefghijklmnopqrstuvwxyz"
+
+    page = client.get(
+        "/oauth/authorize",
+        params={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "code_challenge": _challenge(verifier),
+            "code_challenge_method": "S256",
+            "scope": "iris:mcp",
+        },
+    )
+    assert page.status_code == 200
+    assert 'name="consent"' in page.text
+
+    assert _authorize(client, client_id, redirect_uri, verifier).status_code == 401
+    assert _authorize(client, client_id, redirect_uri, verifier, consent="wrong").status_code == 401
+    assert _authorize(client, client_id, redirect_uri, verifier, consent="operator-only-passphrase").status_code == 302
+
+
+def test_consent_page_stays_simple_without_passphrase_configured(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.delenv("IRIS_CONSENT_SECRET", raising=False)
+    client = TestClient(create_app(tmp_path))
+    redirect_uri = "https://client.example/callback"
+    client_id = _register(client, redirect_uri)
+    page = client.get(
+        "/oauth/authorize",
+        params={
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "code_challenge": _challenge("verifier-0123456789-abcdefghijklmnopqrstuvwxyz"),
+            "code_challenge_method": "S256",
+            "scope": "iris:mcp",
+        },
+    )
+    assert page.status_code == 200
+    assert 'name="consent"' not in page.text

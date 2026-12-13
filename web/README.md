@@ -10,10 +10,20 @@ Expected site URL: https://prasong-me.github.io/iris-core-runtime/
 
 ## Use
 
-1. Open the site and enter the deployed runtime API HTTPS origin.
-2. Run the health check.
-3. Enter the API Bearer token in the password field.
-4. Review and edit the JSON request body, then submit a dispatch.
+1. Open the site. The tool catalog renders from `tools.json` before any connection is made, so the page is never empty.
+2. Enter the deployed runtime API HTTPS origin to resolve the MCP endpoint.
+3. Run the health check, then read scope state or submit a dispatch.
+4. Enter the operator Bearer token in the password field only for operator calls. MCP clients authorize through OAuth and never receive it.
+
+## Tool catalog
+
+`tools.json` is generated from `iris_core_runtime/tools.py`:
+
+```
+python -m iris_core_runtime.tools > web/tools.json
+```
+
+`tests/test_tools.py` fails if the published copy drifts from the server registry, so regenerate it whenever a tool changes.
 
 The UI does not store the API token in local storage, cookies, or source files. The token remains in the current browser page memory and is sent only as an Authorization header to the configured HTTPS API origin.
 

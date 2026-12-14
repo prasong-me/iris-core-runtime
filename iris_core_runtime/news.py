@@ -25,7 +25,7 @@ def _text(node: ET.Element, names: tuple[str, ...]) -> str:
     for name in names:
         child = node.find(name)
         if child is not None and child.text:
-            return re.sub(r"\\s+", " ", child.text).strip()
+            return re.sub(r"\s+", " ", child.text).strip()
     return ""
 
 

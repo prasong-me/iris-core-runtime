@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -135,7 +136,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             ledger = get_ledger(scoped_workspace, request.scope_id)
             controller = RuntimeController(scoped_workspace, config)
             controller.ledger = ledger
-            evidence_id = request.evidence_id or ("console-" + __import__("secrets").token_urlsafe(18))
+            evidence_id = request.evidence_id or ("console-" + secrets.token_urlsafe(18))
             result = controller.dispatch(evidence_id, {"command": text, "source": "iris-web-console"})
             return {"mode": "dispatch", "scope_id": request.scope_id, "command": text, **result}
         except RuntimeBlocked as exc:

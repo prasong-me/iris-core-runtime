@@ -35,6 +35,9 @@ def test_console_root_serves_html(tmp_path):
 
 def test_run_success_and_scope_state(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_ROUTES", '{"primary":{"kind":"python_callable","config":{"callable":"builtins:print"}},"secondary":{"kind":"python_callable","config":{"callable":"builtins:print"}}}')
+    monkeypatch.setenv("IRIS_PRIMARY_ROUTE", "primary")
+    monkeypatch.setenv("IRIS_SECONDARY_ROUTE", "secondary")
     monkeypatch.setattr("iris_core_runtime.controller.RUNNERS", {"python_callable": SuccessRunner()})
     client = TestClient(create_app(tmp_path))
     response = client.post(
@@ -97,6 +100,50 @@ def test_run_rejects_client_supplied_route_definitions(monkeypatch, tmp_path):
     body["routes"] = {"primary": {"kind": "command", "config": {"argv": ["/bin/sh"]}}}
     response = client.post("/run", headers={"Authorization": "Bearer test-secret"}, json=body)
     assert response.status_code == 422
+
+def test_command_help_and_readonly_commands(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    headers = {"Authorization": "Bearer test-secret"}
+    help_response = client.post("/command", headers=headers, json={"command": "ช่วยเหลือ"})
+    assert help_response.status_code == 200
+    assert help_response.json()["mode"] == "help"
+    health = client.post("/command", headers=headers, json={"command": "ตรวจสถานะ"})
+    assert health.status_code == 200
+    assert health.json()["status"] == "ok"
+    tools = client.post("/command", headers=headers, json={"command": "ดูเครื่องมือ"})
+    assert tools.status_code == 200
+    assert len(tools.json()["tools"]) == 5
+    evidence = client.post("/command", headers=headers, json={"command": "อ่านหลักฐาน", "scope_id": "default"})
+    assert evidence.status_code == 200
+    assert evidence.json()["mode"] == "evidence"
+    assert evidence.json()["ledger"]["valid"] is True
+
+
+def test_command_dispatch_fails_closed_without_server_routes(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.delenv("IRIS_ROUTES", raising=False)
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/command",
+        headers={"Authorization": "Bearer test-secret"},
+        json={"command": "ตรวจ configuration-web"},
+    )
+    assert response.status_code == 503
+    assert "IRIS_ROUTES_NOT_CONFIGURED" in response.text
+
+
+def test_command_rejects_client_supplied_routes(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/command",
+        headers={"Authorization": "Bearer test-secret"},
+        json={"command": "run", "routes": {"primary": {"kind": "command"}}},
+    )
+    assert response.status_code == 422
+
 
 def test_run_requires_bearer_token(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")

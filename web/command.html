@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="IRIS Cloud Command Console">
+  <title>IRIS — Command Console</title>
+  <link rel="stylesheet" href="./command.css">
+  <script src="./command.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <a class="brand" href="./"><span class="mark">I</span><span><b>IRIS</b><small>COMMAND CONSOLE</small></span></a>
+      <span class="secure">CLOUD · HTTPS</span>
+    </header>
+    <section class="intro">
+      <p class="eyebrow">CONTROL PLANE / OPERATOR</p>
+      <h1>สั่งงาน IRIS</h1>
+      <p class="sub">พิมพ์คำสั่งเป็นภาษาคน แล้วอ่านผลตอบกลับจาก Runtime ได้ที่นี่</p>
+      <div class="health"><span id="dot" class="dot"></span><span id="health">ยังไม่ได้เชื่อมต่อ</span><button id="check" type="button">ตรวจการเชื่อมต่อ</button></div>
+    </section>
+    <section class="panel connect">
+      <div class="panel-title"><div><span class="eyebrow">01 / CONNECTION</span><h2>เชื่อมต่อ Runtime</h2></div><span class="tag">SESSION ONLY</span></div>
+      <label>Runtime API URL<input id="api" type="url" value="https://iris-core-runtime.onrender.com" inputmode="url" autocomplete="url"></label>
+      <label>Operator Bearer Token<input id="token" type="password" placeholder="วาง IRIS_API_TOKEN" autocomplete="off"></label>
+      <label>Scope ID<input id="scope" type="text" value="default" autocomplete="off"></label>
+      <p class="hint">Token อยู่ในหน่วยความจำของหน้านี้เท่านั้น ไม่บันทึกลงเครื่องหรือ browser storage</p>
+    </section>
+    <section class="panel command">
+      <div class="panel-title"><div><span class="eyebrow">02 / COMMAND</span><h2>คำสั่งของคุณ</h2></div><span class="tag">NATURAL LANGUAGE</span></div>
+      <div class="quick">
+        <button type="button" data-command="ตรวจสถานะ">ตรวจสถานะ</button>
+        <button type="button" data-command="อ่านหลักฐาน">อ่านหลักฐาน</button>
+        <button type="button" data-command="ดูเครื่องมือ">ดูเครื่องมือ</button>
+        <button type="button" data-command="ช่วยเหลือ">ช่วยเหลือ</button>
+      </div>
+      <label class="command-label" for="command">พิมพ์สิ่งที่ต้องการให้ IRIS ทำ</label>
+      <textarea id="command" rows="4" placeholder="เช่น ตรวจหลักฐานล่าสุดของ scope default หรือสั่งให้ agent ตรวจ configuration-web"></textarea>
+      <button id="send" class="send" type="button">ส่งคำสั่ง <span>→</span></button>
+      <p class="hint">คำสั่งตรวจสถานะ/หลักฐาน/เครื่องมือทำงานแบบอ่านอย่างเดียว ส่วนคำสั่งอื่นจะส่งให้ route ที่ตั้งค่าไว้ฝั่ง Runtime เท่านั้น หากยังไม่ได้ตั้งค่า route ระบบจะปฏิเสธโดยไม่รันงาน</p>
+    </section>
+    <section class="panel output">
+      <div class="panel-title"><div><span class="eyebrow">03 / READ BACK</span><h2>ผลจาก Runtime</h2></div><button id="copy" class="copy" type="button">คัดลอก JSON</button></div>
+      <div id="message" class="message">รอคำสั่งแรกจากคุณ</div>
+      <pre id="result">{ "status": "awaiting_command" }</pre>
+    </section>
+    <footer>IRIS CORE RUNTIME · FAIL-CLOSED · SERVER-OWNED ROUTES</footer>
+  </main>
+</body>
+</html>

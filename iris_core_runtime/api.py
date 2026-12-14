@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from .errors import PathJailViolation, RuntimeBlocked
 from .routes import RouteSpec
 from .security import jailed_path
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
-from .tools import ToolContext, build_catalog
+from .tools import ToolContext, build_catalog, dispatch_config
 from .oauth import OAuthStore, create_oauth_router
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -34,15 +35,17 @@ def _resolve_scope_workspace(base_workspace: Path, scope_id: str) -> Path:
 
 
 class RunRequest(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="forbid")
     scope_id: str = Field(default="default")
     evidence_id: str = Field(min_length=1)
     payload: dict[str, Any]
-    two_tier_mode: bool
-    primary_route: str | None = None
-    secondary_route: str | None = None
-    max_attempts_on_route: int = Field(ge=1, le=10)
-    routes: dict[str, dict[str, Any]]
+
+
+class CommandRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_id: str = Field(default="default")
+    command: str = Field(min_length=1, max_length=4000)
+    evidence_id: str | None = None
 
 
 class SummaryRequest(BaseModel):
@@ -96,29 +99,56 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             "tools": [spec.public_definition() for spec in tool_catalog.values()],
         }
 
+    @app.post("/command", dependencies=[Depends(require_bearer)])
+    async def command(request: CommandRequest) -> dict[str, Any]:
+        text = request.command.strip()
+        normalized = " ".join(text.lower().split())
+        if normalized in {"help", "คำสั่ง", "ช่วยเหลือ", "วิธีใช้"}:
+            return {
+                "mode": "help",
+                "commands": [
+                    "ตรวจสถานะ — ตรวจว่า Runtime ตอบสนอง",
+                    "อ่านหลักฐาน — อ่านและตรวจ hash-chain ของ scope",
+                    "ดูเครื่องมือ — แสดง tool catalog จาก Runtime",
+                    "คำสั่งอื่น — ส่งข้อความไปยัง route ที่ตั้งค่าไว้ฝั่ง Runtime",
+                ],
+            }
+        if normalized in {"ตรวจสถานะ", "สถานะ", "status", "health", "ตรวจระบบ"}:
+            return {"mode": "health", "status": "ok", "service": "iris-core-runtime"}
+        if normalized in {"ดูเครื่องมือ", "รายการเครื่องมือ", "tools", "เครื่องมือ"}:
+            return {"mode": "tools", "service": "iris-core-runtime", "tools": [spec.public_definition() for spec in tool_catalog.values()]}
+        if normalized in {"อ่านหลักฐาน", "ตรวจหลักฐาน", "อ่านสถานะ", "state", "evidence"}:
+            scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
+            ledger = get_ledger(scoped_workspace, request.scope_id)
+            verification = ledger.verify()
+            entries = ledger.read_recent(20)
+            return {
+                "mode": "evidence",
+                "scope_id": request.scope_id,
+                "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
+                "ledger": verification,
+                "entries": entries,
+                "latest": entries[-1] if entries else None,
+            }
+        try:
+            scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
+            config = dispatch_config()
+            ledger = get_ledger(scoped_workspace, request.scope_id)
+            controller = RuntimeController(scoped_workspace, config)
+            controller.ledger = ledger
+            evidence_id = request.evidence_id or ("console-" + secrets.token_urlsafe(18))
+            result = controller.dispatch(evidence_id, {"command": text, "source": "iris-web-console"})
+            return {"mode": "dispatch", "scope_id": request.scope_id, "command": text, **result}
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=503, detail=f"Dispatch unavailable: {exc}") from exc
+
     @app.post("/run", dependencies=[Depends(require_bearer)])
     async def run(request: RunRequest) -> dict[str, Any]:
+        """Compatibility endpoint. Execution routes are deployment-owned, never request-owned."""
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
-        primary = request.primary_route or os.getenv("IRIS_PRIMARY_ROUTE")
-        secondary = request.secondary_route or os.getenv("IRIS_SECONDARY_ROUTE")
-        if not primary or not secondary:
-            raise HTTPException(
-                status_code=422,
-                detail="primary_route and secondary_route are required in request body or environment",
-            )
         try:
+            config = dispatch_config()
             ledger = get_ledger(scoped_workspace, request.scope_id)
-            route_specs = {
-                route_id: RouteSpec(route_id=route_id, kind=spec["kind"], config=spec.get("config", {}))
-                for route_id, spec in request.routes.items()
-            }
-            config = RuntimeConfig(
-                two_tier_mode=request.two_tier_mode,
-                primary_route=primary,
-                secondary_route=secondary,
-                max_attempts_on_route=request.max_attempts_on_route,
-                routes=route_specs,
-            )
             controller = RuntimeController(scoped_workspace, config)
             controller.ledger = ledger
             result = controller.dispatch(request.evidence_id, request.payload)
@@ -127,8 +157,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
                 **result,
             }
-        except (KeyError, TypeError, ValueError, RuntimeBlocked) as exc:
-            raise HTTPException(status_code=422, detail=f"Invalid runtime configuration: {exc}") from exc
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=503, detail=f"Dispatch unavailable: {exc}") from exc
 
     @app.get("/state/{scope_id}", dependencies=[Depends(require_bearer)])
     async def get_state(scope_id: str, limit: int = 20) -> dict[str, Any]:

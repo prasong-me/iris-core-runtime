@@ -37,6 +37,16 @@ Callers name a tool, a scope, and a payload. They never supply a command, a call
 
 Run `pytest -q tests`.
 
+## Mobile command console
+
+The operator-facing natural-language console is published at:
+
+- https://prasong-me.github.io/iris-core-runtime/command.html
+
+It supports read-only commands (`ตรวจสถานะ`, `อ่านหลักฐาน`, `ดูเครื่องมือ`, `ช่วยเหลือ`) and forwards other operator text to the deployment-owned dispatch route. The API token is held only in the page's memory and is not written to browser storage.
+
+Execution routes are configured only on the server using `IRIS_ROUTES`, `IRIS_PRIMARY_ROUTE`, `IRIS_SECONDARY_ROUTE`, and optional `IRIS_MAX_ATTEMPTS`. The `/run` and `/command` APIs reject caller-supplied route definitions. Dispatch fails closed until both server-owned routes are configured.
+
 ## Web console
 
 The static operator console lives in `web/` and is published through GitHub Pages by `.github/workflows/pages.yml` after compile and test gates pass.

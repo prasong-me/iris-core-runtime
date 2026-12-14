@@ -20,6 +20,8 @@ from .security import jailed_path
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
 from .tools import ToolContext, build_catalog, dispatch_config
 from .oauth import OAuthStore, create_oauth_router
+from .behavior import behavior_report, ingest_behavior_event
+from .news import collect_news, read_news
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -46,6 +48,16 @@ class CommandRequest(BaseModel):
     scope_id: str = Field(default="default")
     command: str = Field(min_length=1, max_length=4000)
     evidence_id: str | None = None
+
+
+class BehaviorEventRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: dict[str, Any]
+
+
+class NewsCollectRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_items_per_feed: int = Field(default=15, ge=1, le=30)
 
 
 class SummaryRequest(BaseModel):
@@ -197,6 +209,38 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             store = get_summary_store(scoped_workspace)
             items = store.list_summaries(scope_id, limit)
             return {"scope_id": scope_id, "count": len(items), "summaries": items}
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/behavior/{scope_id}/events", dependencies=[Depends(require_bearer)])
+    async def record_behavior_event(scope_id: str, request: BehaviorEventRequest) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        try:
+            return ingest_behavior_event(scoped_workspace, scope_id, request.event)
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/behavior/{scope_id}/report", dependencies=[Depends(require_bearer)])
+    async def get_behavior_report(scope_id: str, limit: int = 100) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        try:
+            return behavior_report(scoped_workspace, scope_id, limit)
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/news/{scope_id}/collect", dependencies=[Depends(require_bearer)])
+    async def collect_news_route(scope_id: str, request: NewsCollectRequest) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        try:
+            return collect_news(scoped_workspace, scope_id, request.max_items_per_feed)
+        except RuntimeBlocked as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/news/{scope_id}", dependencies=[Depends(require_bearer)])
+    async def get_news_route(scope_id: str, limit: int = 50) -> dict[str, Any]:
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
+        try:
+            return read_news(scoped_workspace, scope_id, limit)
         except RuntimeBlocked as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

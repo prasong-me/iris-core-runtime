@@ -96,5 +96,5 @@ class AutonomousWorker:
 def main():
     worker=AutonomousWorker(os.getenv("DATABASE_URL","").strip(),os.getenv("IRIS_AUTONOMOUS_SCOPE","default"))
     result=worker.tick(); print(json.dumps(result,ensure_ascii=False,default=str))
-    return 0 if result["status"] in {"idle","succeeded"} else 1
+    return 0 if result["status"] in {"idle","processed"} and all(j["status"] == "succeeded" for j in result["jobs"]) else 1
 if __name__=="__main__": raise SystemExit(main())

@@ -227,7 +227,25 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         if method == "ping":
             return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {}}, headers={"Mcp-Session-Id": sid})
         if method == "initialize":
-            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "iris-core-runtime-mcp", "version": "1.0.3"}, "capabilities": {"tools": {"listChanged": False}}}}, headers={"Mcp-Session-Id": sid})
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05", "serverInfo": {"name": "iris-core-runtime-mcp", "version": "1.0.3"}, "capabilities": {"tools": {"listChanged": False}, "resources": {"subscribe": False, "listChanged": False}}}}, headers={"Mcp-Session-Id": sid})
+        if method == "resources/list":
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"resources": [{
+                "uri": "ui://iris/control-center-v1.html",
+                "name": "IRIS Control Center",
+                "description": "IRIS ChatGPT App interface",
+                "mimeType": "text/html;profile=mcp-app"
+            }]}}, headers={"Mcp-Session-Id": sid})
+        if method == "resources/read":
+            uri = params.get("uri")
+            if uri != "ui://iris/control-center-v1.html":
+                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Unknown resource"}}, headers={"Mcp-Session-Id": sid})
+            widget_path = console_dir / "iris-chatgpt-app.html"
+            if not widget_path.is_file():
+                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": "IRIS App UI resource is missing"}}, headers={"Mcp-Session-Id": sid})
+            return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"contents": [{
+                "uri": uri, "mimeType": "text/html;profile=mcp-app",
+                "text": widget_path.read_text(encoding="utf-8")
+            }]}}, headers={"Mcp-Session-Id": sid})
         if method == "tools/list":
             tools = [spec.public_definition() for spec in tool_catalog.values()]
             return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}, headers={"Mcp-Session-Id": sid})

@@ -9,8 +9,6 @@ services:
     envVars:
       - key: IRIS_API_TOKEN
         sync: false
-      - key: IRIS_STORAGE_BACKEND
-        value: postgres
       - key: DATABASE_URL
         sync: false
 
@@ -23,5 +21,7 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: IRIS_STORAGE_BACKEND
+        value: postgres
       - key: IRIS_AUTONOMOUS_SCOPE
         value: default

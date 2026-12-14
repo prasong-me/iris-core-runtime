@@ -16,14 +16,6 @@ def request_body(scope_id: str = "default", evidence_id: str = "api-test-001"):
         "scope_id": scope_id,
         "evidence_id": evidence_id,
         "payload": {"message": "hello"},
-        "two_tier_mode": True,
-        "primary_route": "primary",
-        "secondary_route": "secondary",
-        "max_attempts_on_route": 1,
-        "routes": {
-            "primary": {"kind": "python_callable", "config": {"callable": "builtins:print"}},
-            "secondary": {"kind": "python_callable", "config": {"callable": "builtins:print"}},
-        },
     }
 
 
@@ -83,17 +75,28 @@ def test_state_requires_bearer_token(monkeypatch, tmp_path):
     assert response.status_code == 401
 
 
-def test_run_missing_routes_fails_closed(monkeypatch, tmp_path):
+def test_run_fails_closed_without_server_routes(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.delenv("IRIS_ROUTES", raising=False)
     monkeypatch.delenv("IRIS_PRIMARY_ROUTE", raising=False)
     monkeypatch.delenv("IRIS_SECONDARY_ROUTE", raising=False)
-    body = request_body()
-    body.pop("primary_route")
-    body.pop("secondary_route")
     client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/run",
+        headers={"Authorization": "Bearer test-secret"},
+        json=request_body(),
+    )
+    assert response.status_code == 503
+    assert "IRIS_ROUTES_NOT_CONFIGURED" in response.text
+
+
+def test_run_rejects_client_supplied_route_definitions(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    client = TestClient(create_app(tmp_path))
+    body = request_body()
+    body["routes"] = {"primary": {"kind": "command", "config": {"argv": ["/bin/sh"]}}}
     response = client.post("/run", headers={"Authorization": "Bearer test-secret"}, json=body)
     assert response.status_code == 422
-
 
 def test_run_requires_bearer_token(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")

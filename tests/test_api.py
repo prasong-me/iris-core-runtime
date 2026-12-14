@@ -114,7 +114,7 @@ def test_command_help_and_readonly_commands(monkeypatch, tmp_path):
     assert health.json()["status"] == "ok"
     tools = client.post("/command", headers=headers, json={"command": "ดูเครื่องมือ"})
     assert tools.status_code == 200
-    assert len(tools.json()["tools"]) == 5
+    assert len(tools.json()["tools"]) == 9
     evidence = client.post("/command", headers=headers, json={"command": "อ่านหลักฐาน", "scope_id": "default"})
     assert evidence.status_code == 200
     assert evidence.json()["mode"] == "evidence"

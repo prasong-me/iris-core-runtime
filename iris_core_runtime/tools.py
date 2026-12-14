@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .controller import RuntimeConfig, RuntimeController
+from .behavior import behavior_report, ingest_behavior_event
+from .news import collect_news, read_news
 from .errors import RuntimeBlocked
 from .routes import RouteSpec
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
@@ -159,6 +161,36 @@ def save_summary(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     return {"status": "saved", **saved}
 
 
+def record_behavior(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    event = arguments.get("event")
+    if not isinstance(event, dict):
+        raise RuntimeBlocked("TOOL_ARGUMENT_REQUIRED:event")
+    return ingest_behavior_event(ctx.resolve_scope(scope_id), scope_id, event)
+
+
+def inspect_behavior(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    limit = _positive_int(arguments, "limit", 100)
+    return behavior_report(ctx.resolve_scope(scope_id), scope_id, limit)
+
+
+def collect_news_tool(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    maximum = _positive_int(arguments, "max_items_per_feed", 15)
+    return collect_news(ctx.resolve_scope(scope_id), scope_id, maximum)
+
+
+def read_news_tool(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
+    arguments = _require_object(arguments)
+    scope_id = _string_arg(arguments, "scope_id", "default")
+    limit = _positive_int(arguments, "limit", 50)
+    return read_news(ctx.resolve_scope(scope_id), scope_id, limit)
+
+
 def build_catalog(ctx: ToolContext) -> dict[str, ToolSpec]:
     scope_field = {"type": "string", "description": "Workspace scope id. Defaults to 'default'."}
     specs = [
@@ -217,6 +249,30 @@ def build_catalog(ctx: ToolContext) -> dict[str, ToolSpec]:
                 "required": ["window_id", "summary_text"],
             },
             handler=save_summary,
+        ),
+        ToolSpec(
+            name="iris_behavior_record",
+            description="Record one AI activity observation and a separate deterministic analysis entry in the append-only evidence ledger.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "event": {"type": "object"}}, "required": ["event"]},
+            handler=record_behavior,
+        ),
+        ToolSpec(
+            name="iris_behavior_report",
+            description="Verify the evidence ledger and summarize AI behavior findings from the recent evidence window.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
+            handler=inspect_behavior,
+        ),
+        ToolSpec(
+            name="iris_news_collect",
+            description="Collect allowlisted engineering and infrastructure RSS feeds and persist each source-attributed item in the append-only evidence ledger.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "max_items_per_feed": {"type": "integer", "minimum": 1, "maximum": 30}}},
+            handler=collect_news_tool,
+        ),
+        ToolSpec(
+            name="iris_news_read",
+            description="Read collected news items and verify the evidence ledger.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
+            handler=read_news_tool,
         ),
     ]
     return {spec.name: spec for spec in specs}

@@ -80,3 +80,24 @@ The static operator console lives in `web/` and is published through GitHub Page
 
 The `POST /run` behavior is implemented in `iris_core_runtime/api.py`: the route depends on `require_bearer`, which raises HTTP 401 when the Bearer token is missing or invalid (provided `IRIS_API_TOKEN` is configured). The Render environment-variable key is present; the secret value is not exposed here.
 
+
+## AI behavior and data integrity intelligence
+
+The runtime includes a read-only-by-default evidence inspection unit:
+- `POST /behavior/{scope_id}/events` records a raw AI activity observation and a separate deterministic analysis entry.
+- `GET /behavior/{scope_id}/report` verifies the hash chain and summarizes findings.
+- MCP tools: `iris_behavior_record`, `iris_behavior_report`.
+
+Checks include success claims without execution proof, executed-but-unverified actions, unauthorized mutations/data access, missing input/output provenance, stale context, handoffs without receipts, excessive loops, output mismatches, and tool errors. An AI's declaration is not treated as proof.
+
+## Engineering news collection
+
+- `POST /news/{scope_id}/collect` fetches allowlisted RSS/Atom sources.
+- `GET /news/{scope_id}` reads source-attributed items and verifies the evidence ledger.
+- MCP tools: `iris_news_collect`, `iris_news_read`.
+
+Initial sources: Cloudflare Blog, The Register Data Centre, and arXiv feeds for data networks, distributed systems, and software engineering. Each item stores source, feed URL, title, original URL, publication date, summary, collection time, and a stable deduplication key in the append-only evidence ledger. Collection is invoked explicitly; no unattended schedule is claimed until a scheduler and its credentials are configured.
+
+## Intelligence API authentication
+
+All behavior and news endpoints require the existing operator Bearer token. Event payloads are treated as untrusted data. The collector only requests the fixed HTTPS feed allowlist; feed content is never executed.

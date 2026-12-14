@@ -98,6 +98,79 @@
           "summary_text"
         ]
       }
+    },
+    {
+      "name": "iris_behavior_record",
+      "description": "Record one AI activity observation and a separate deterministic analysis entry in the append-only evidence ledger.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "event": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "event"
+        ]
+      }
+    },
+    {
+      "name": "iris_behavior_report",
+      "description": "Verify the evidence ledger and summarize AI behavior findings from the recent evidence window.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "iris_news_collect",
+      "description": "Collect allowlisted engineering and infrastructure RSS feeds and persist each source-attributed item in the append-only evidence ledger.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "max_items_per_feed": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 30
+          }
+        }
+      }
+    },
+    {
+      "name": "iris_news_read",
+      "description": "Read collected news items and verify the evidence ledger.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
     }
   ]
 }

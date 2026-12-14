@@ -9,3 +9,19 @@ services:
     envVars:
       - key: IRIS_API_TOKEN
         sync: false
+      - key: IRIS_STORAGE_BACKEND
+        value: postgres
+      - key: DATABASE_URL
+        sync: false
+
+  - type: cron
+    name: iris-autonomous-worker
+    runtime: python
+    schedule: "*/5 * * * *"
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m iris_core_runtime.autonomous
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: IRIS_AUTONOMOUS_SCOPE
+        value: default

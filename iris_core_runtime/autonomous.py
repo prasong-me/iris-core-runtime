@@ -79,15 +79,19 @@ class AutonomousWorker:
                     locked_by=NULL,locked_at=NULL,last_error=%s WHERE id=%s AND locked_by=%s""",
                     (error[:2000],job["id"],self.worker_id))
             conn.commit()
-    def tick(self):
-        self.initialize(); scheduled=self.schedule_recurring(); job=self.claim()
-        if job is None: return {"status":"idle","scheduled":scheduled,"worker_id":self.worker_id}
-        try:
-            result=self.execute(job); self.finish(job,None)
-            return {"status":"succeeded","job_id":job["id"],"job_type":job["job_type"],"result":result}
-        except Exception as exc:
-            message=f"{type(exc).__name__}: {exc}"; self.finish(job,message)
-            return {"status":"retry_or_failed","job_id":job["id"],"job_type":job["job_type"],"error":message}
+    def tick(self, max_jobs: int = 5):
+        self.initialize(); scheduled=self.schedule_recurring(); completed=[]
+        for _ in range(max(1,min(max_jobs,20))):
+            job=self.claim()
+            if job is None: break
+            try:
+                result=self.execute(job); self.finish(job,None)
+                completed.append({"status":"succeeded","job_id":job["id"],"job_type":job["job_type"],"result":result})
+            except Exception as exc:
+                message=f"{type(exc).__name__}: {exc}"; self.finish(job,message)
+                completed.append({"status":"retry_or_failed","job_id":job["id"],"job_type":job["job_type"],"error":message})
+        return {"status":"processed" if completed else "idle","scheduled":scheduled,
+                "processed":len(completed),"jobs":completed,"worker_id":self.worker_id}
 
 def main():
     worker=AutonomousWorker(os.getenv("DATABASE_URL","").strip(),os.getenv("IRIS_AUTONOMOUS_SCOPE","default"))

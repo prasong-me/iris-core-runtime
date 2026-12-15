@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "IRIS Command Console",
+  "short_name": "IRIS",
+  "description": "Mobile operator console for IRIS Core Runtime",
+  "lang": "th",
+  "start_url": "./command.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "icons": [
+    {"src": "./iris-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

@@ -91,11 +91,9 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     tool_catalog = build_catalog(tool_context)
 
     async def require_bearer(authorization: str | None = Header(default=None)) -> None:
-        expected = os.getenv("IRIS_API_TOKEN")
-        if not expected:
-            raise HTTPException(status_code=503, detail="API token is not configured")
-        scheme, _, supplied = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not supplied or not hmac.compare_digest(supplied, expected):
+        if not oauth_store.verify_bearer(authorization):
+            if not os.getenv("IRIS_API_TOKEN"):
+                raise HTTPException(status_code=503, detail="API token is not configured")
             raise HTTPException(status_code=401, detail="Invalid or missing bearer token")
 
     @app.get("/health")

@@ -4,7 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b1020">
-  <meta name="description" content="IRIS Cloud Command Console">
+  <meta name="description" content="IRIS Cloud Command Console — mobile-first operator access">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="IRIS">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./iris-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./iris-icon.svg">
   <title>IRIS — Command Console</title>
   <link rel="stylesheet" href="./command.css">
   <script src="./command.js" defer></script>
@@ -13,20 +19,24 @@
   <main class="app">
     <header class="top">
       <a class="brand" href="./"><span class="mark">I</span><span><b>IRIS</b><small>COMMAND CONSOLE</small></span></a>
-      <span class="secure">CLOUD · HTTPS</span>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button id="install" class="secure" type="button" style="background:transparent">เพิ่มหน้าจอหลัก</button>
+        <span class="secure">CLOUD · HTTPS</span>
+      </div>
     </header>
     <section class="intro">
       <p class="eyebrow">CONTROL PLANE / OPERATOR</p>
       <h1>สั่งงาน IRIS</h1>
-      <p class="sub">พิมพ์คำสั่งเป็นภาษาคน แล้วอ่านผลตอบกลับจาก Runtime ได้ที่นี่</p>
+      <p class="sub">พิมพ์คำสั่งเป็นภาษาคน แล้วอ่านผลตอบกลับจาก Runtime ได้จาก iPhone, iPad หรือเบราว์เซอร์</p>
       <div class="health"><span id="dot" class="dot"></span><span id="health">ยังไม่ได้เชื่อมต่อ</span><button id="check" type="button">ตรวจการเชื่อมต่อ</button></div>
+      <p id="install-help" class="hint" aria-live="polite">iPhone/iPad: เปิดเมนูแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม” เพื่อเปิด IRIS เหมือนแอป</p>
     </section>
     <section class="panel connect">
       <div class="panel-title"><div><span class="eyebrow">01 / CONNECTION</span><h2>เชื่อมต่อ Runtime</h2></div><span class="tag">SESSION ONLY</span></div>
-      <label>Runtime API URL<input id="api" type="url" value="https://iris-core-runtime.onrender.com" inputmode="url" autocomplete="url"></label>
+      <label>Runtime API URL<input id="api" type="url" value="https://iris-core-runtime.vercel.app" inputmode="url" autocomplete="url"></label>
       <label>Operator Bearer Token<input id="token" type="password" placeholder="วาง IRIS_API_TOKEN" autocomplete="off"></label>
       <label>Scope ID<input id="scope" type="text" value="default" autocomplete="off"></label>
-      <p class="hint">Token อยู่ในหน่วยความจำของหน้านี้เท่านั้น ไม่บันทึกลงเครื่องหรือ browser storage</p>
+      <p class="hint">Token อยู่ในหน่วยความจำของหน้านี้เท่านั้น ไม่บันทึกลงเครื่อง, cookie หรือ browser storage และไม่ส่งไปที่อื่นนอกจาก Runtime URL ที่ระบุ</p>
     </section>
     <section class="panel command">
       <div class="panel-title"><div><span class="eyebrow">02 / COMMAND</span><h2>คำสั่งของคุณ</h2></div><span class="tag">NATURAL LANGUAGE</span></div>

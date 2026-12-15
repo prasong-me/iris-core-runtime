@@ -218,3 +218,19 @@ def test_state_entries_come_from_ledger_interface(tmp_path):
     assert [entry["payload"]["evidence_id"] for entry in recent] == ["ev-1", "ev-2"]
     assert ledger.read_recent(0)[-1]["payload"]["evidence_id"] == "ev-2"
     assert len(ledger.read_recent(1000)) == 3
+
+
+def test_command_accepts_oauth_access_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    app = create_app(tmp_path)
+    oauth = app.state.oauth_store
+    issued = oauth.issue_token("mobile-client", "iris:mcp")
+    client = TestClient(app)
+    response = client.post(
+        "/command",
+        headers={"Authorization": "Bearer " + issued["access_token"]},
+        json={"command": "ช่วยเหลือ"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["mode"] == "help"

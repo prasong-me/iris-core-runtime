@@ -1,7 +1,6 @@
 const $=id=>document.getElementById(id);
 const api=$("api"),token=$("token"),scope=$("scope"),command=$("command"),result=$("result"),message=$("message");
 let deferredInstallPrompt=null,refreshToken=null,accessToken=null;
-const enc=btoa(String.fromCharCode(...new Uint8Array(btoa(String.fromCharCode(...new Uint8Array(btoa("x").length))).length))).replace(/=+$/,"");
 function base(){const raw=api.value.trim().replace(/\\/+$/,"");const u=new URL(raw);if(u.protocol!=="https:")throw new Error("Runtime URL ต้องเป็น HTTPS");return raw}
 function b64url(bytes){let s="";for(const b of new Uint8Array(bytes))s+=String.fromCharCode(b);return btoa(s).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"")}
 function randomText(n=32){const b=new Uint8Array(n);crypto.getRandomValues(b);return b64url(b)}

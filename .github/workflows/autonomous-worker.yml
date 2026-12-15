@@ -25,6 +25,8 @@ jobs:
           python-version: "3.12"
       - name: Install runtime dependencies
         run: pip install -r requirements.txt
+      - name: Run test suite
+        run: pytest -q tests
       - name: Run bounded autonomous queue worker
         env:
           DATABASE_URL: ${{ secrets.IRIS_DATABASE_URL }}

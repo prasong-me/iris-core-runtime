@@ -1,0 +1,35 @@
+name: IRIS Autonomous Worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iris-autonomous-worker
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Checkout runtime
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Run bounded autonomous queue worker
+        env:
+          DATABASE_URL: ${{ secrets.IRIS_DATABASE_URL }}
+          IRIS_STORAGE_BACKEND: postgres
+          IRIS_AUTONOMOUS_SCOPE: default
+        run: |
+          test -n "$DATABASE_URL" || (echo "IRIS_DATABASE_URL GitHub Actions secret is missing" && exit 2)
+          python -m iris_core_runtime.autonomous

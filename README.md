@@ -101,3 +101,22 @@ Initial sources: Cloudflare Blog, The Register Data Centre, and arXiv feeds for 
 ## Intelligence API authentication
 
 All behavior and news endpoints require the existing operator Bearer token. Event payloads are treated as untrusted data. The collector only requests the fixed HTTPS feed allowlist; feed content is never executed.
+
+
+## Autonomous execution
+
+The repository includes a durable PostgreSQL-backed queue and a bounded worker:
+
+- `iris_core_runtime/autonomous.py` creates recurring `news_collect` and `ledger_verify` jobs, claims work with `FOR UPDATE SKIP LOCKED`, processes up to five jobs per invocation, retries failures up to three times, and recovers stale worker leases after ten minutes.
+- `.github/workflows/autonomous-worker.yml` invokes the worker every five minutes and supports manual dispatch.
+- `public.iris_autonomous_jobs` is provisioned by the Supabase migration `iris_autonomous_jobs_queue`.
+- The worker only executes built-in allowlisted job types; arbitrary shell commands or caller-supplied code are not accepted.
+
+### Required one-time secret configuration
+
+1. Add GitHub Actions repository secret `IRIS_DATABASE_URL` with the Supabase PostgreSQL connection string (use the project's connection string and password; never commit it).
+2. Add the same connection string to Render service `iris-core-runtime` as environment variable `DATABASE_URL`.
+3. Set Render `IRIS_STORAGE_BACKEND=postgres` so API reads/writes and the autonomous worker use the same durable ledger.
+4. Confirm the GitHub Actions workflow run completes successfully, then verify new entries in `public.iris_evidence_ledger` and job states in `public.iris_autonomous_jobs`.
+
+The scheduled worker is not considered operational until the secret is configured and a scheduled or manual workflow run is observed succeeding. GitHub scheduled workflows can be delayed by GitHub; they are periodic best-effort scheduling, not a hard real-time guarantee.

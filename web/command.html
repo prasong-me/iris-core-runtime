@@ -34,7 +34,9 @@
     <section class="panel connect">
       <div class="panel-title"><div><span class="eyebrow">01 / CONNECTION</span><h2>เชื่อมต่อ Runtime</h2></div><span class="tag">SESSION ONLY</span></div>
       <label>Runtime API URL<input id="api" type="url" value="https://iris-core-runtime.vercel.app" inputmode="url" autocomplete="url"></label>
-      <label>Operator Bearer Token<input id="token" type="password" placeholder="วาง IRIS_API_TOKEN" autocomplete="off"></label>
+      <label>Operator Bearer Token (ไม่จำเป็นเมื่อใช้ OAuth)<input id="token" type="password" placeholder="ใช้ OAuth เพื่อเชื่อมต่อโดยไม่ต้องใช้ API Token" autocomplete="off"></label>
+      <button id="authorize" class="send" type="button">เชื่อมต่อบัญชี IRIS อย่างปลอดภัย (OAuth)</button>
+      <p id="auth-status" class="hint" aria-live="polite">ยังไม่ได้อนุญาตการเข้าถึง · กดปุ่ม OAuth เพื่อเข้าสู่ระบบและอนุมัติ</p>
       <label>Scope ID<input id="scope" type="text" value="default" autocomplete="off"></label>
       <p class="hint">Token อยู่ในหน่วยความจำของหน้านี้เท่านั้น ไม่บันทึกลงเครื่อง, cookie หรือ browser storage และไม่ส่งไปที่อื่นนอกจาก Runtime URL ที่ระบุ</p>
     </section>

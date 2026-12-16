@@ -121,4 +121,6 @@ The scheduled workflow runs every five minutes and can also be started manually.
 3. Set Render `IRIS_STORAGE_BACKEND=postgres` so API reads/writes and the autonomous worker use the same durable ledger.
 4. Confirm the GitHub Actions workflow run completes successfully, then verify new entries in `public.iris_evidence_ledger` and job states in `public.iris_autonomous_jobs`.
 
-The scheduled worker is not considered operational until the secret is configured and a scheduled or manual workflow run is observed succeeding. GitHub scheduled workflows can be delayed; this is periodic best-effort scheduling, not a hard real-time guarantee.
+If `IRIS_DATABASE_URL` is absent, the workflow records `RECOVERY_PENDING / NOT_EXECUTED` in its run summary and exits without claiming work was processed or switching to local storage. The missing secret must be configured before queue processing can resume.
+
+The scheduled worker is not considered operational until the secret is configured and a scheduled or manual workflow run is observed executing successfully. GitHub scheduled workflows can be delayed; this is periodic best-effort scheduling, not a hard real-time guarantee.

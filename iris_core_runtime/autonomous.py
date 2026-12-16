@@ -11,7 +11,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-from .errors import RuntimeBlocked
+from .errors import RuntimeGuardError
 from .news import collect_news
 from .storage import PostgresEvidenceLedger
 
@@ -76,7 +76,7 @@ class AutonomousWorker:
 
     def __init__(self, database_url: str, scope_id: str = "default"):
         if not database_url:
-            raise RuntimeBlocked("DATABASE_URL_REQUIRED_FOR_AUTONOMOUS_WORKER")
+            raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_AUTONOMOUS_WORKER")
         self.database_url = database_url
         self.scope_id = scope_id
         self.worker_id = f"{socket.gethostname()}:{uuid.uuid4().hex[:12]}"
@@ -164,7 +164,7 @@ class AutonomousWorker:
             )
         if job["job_type"] == "ledger_verify":
             return PostgresEvidenceLedger(self.database_url, job["scope_id"]).verify()
-        raise RuntimeBlocked(f"UNKNOWN_AUTONOMOUS_JOB_TYPE:{job['job_type']}")
+        raise RuntimeGuardError(f"UNKNOWN_AUTONOMOUS_JOB_TYPE:{job['job_type']}")
 
     def finish(self, job, error: str | None):
         with self.connect() as conn:
@@ -215,15 +215,35 @@ class AutonomousWorker:
                 break
             try:
                 result = self.execute(job)
-                self.finish(job, None)
-                completed.append(
-                    {
-                        "status": "succeeded",
-                        "job_id": job["id"],
-                        "job_type": job["job_type"],
-                        "result": result,
-                    }
-                )
+                if isinstance(result, dict) and result.get("status") == "recovery_pending":
+                    message = "RECOVERY_REQUIRED: " + json.dumps(
+                        result.get("recovery") or {},
+                        ensure_ascii=False,
+                        default=str,
+                    )[:1800]
+                    next_status = recovery_status_for_failure(
+                        int(job["attempts"]), int(job["max_attempts"])
+                    )
+                    self.finish(job, message)
+                    completed.append(
+                        {
+                            "status": next_status,
+                            "job_id": job["id"],
+                            "job_type": job["job_type"],
+                            "result": result,
+                            "error": message,
+                        }
+                    )
+                else:
+                    self.finish(job, None)
+                    completed.append(
+                        {
+                            "status": "succeeded",
+                            "job_id": job["id"],
+                            "job_type": job["job_type"],
+                            "result": result,
+                        }
+                    )
             except Exception as exc:
                 message = f"{type(exc).__name__}: {exc}"
                 next_status = recovery_status_for_failure(

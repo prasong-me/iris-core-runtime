@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .controller import RuntimeConfig, RuntimeController
-from .errors import PathJailViolation, RuntimeBlocked
+from .errors import PathJailViolation, RuntimeGuardError
 from .routes import RouteSpec
 from .security import jailed_path
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
@@ -149,7 +149,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             evidence_id = request.evidence_id or ("console-" + secrets.token_urlsafe(18))
             result = controller.dispatch(evidence_id, {"command": text, "source": "iris-web-console"})
             return {"mode": "dispatch", "scope_id": request.scope_id, "command": text, **result}
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=503, detail=f"Dispatch unavailable: {exc}") from exc
 
     @app.post("/run", dependencies=[Depends(require_bearer)])
@@ -167,7 +167,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
                 **result,
             }
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=503, detail=f"Dispatch unavailable: {exc}") from exc
 
     @app.get("/state/{scope_id}", dependencies=[Depends(require_bearer)])
@@ -179,7 +179,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             entries = ledger.read_recent(limit)
             exists = verification["entries"] > 0
             backend = "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file"
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {
             "scope_id": scope_id,
@@ -197,7 +197,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             store = get_summary_store(scoped_workspace)
             saved = store.save_summary(scope_id, request.window_id, request.summary_text, request.artifact_refs)
             return {"status": "saved", **saved}
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/summary/{scope_id}", dependencies=[Depends(require_bearer)])
@@ -207,7 +207,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             store = get_summary_store(scoped_workspace)
             items = store.list_summaries(scope_id, limit)
             return {"scope_id": scope_id, "count": len(items), "summaries": items}
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/behavior/{scope_id}/events", dependencies=[Depends(require_bearer)])
@@ -215,7 +215,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return ingest_behavior_event(scoped_workspace, scope_id, request.event)
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/behavior/{scope_id}/report", dependencies=[Depends(require_bearer)])
@@ -223,7 +223,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return behavior_report(scoped_workspace, scope_id, limit)
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/news/{scope_id}/collect", dependencies=[Depends(require_bearer)])
@@ -231,7 +231,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return collect_news(scoped_workspace, scope_id, request.max_items_per_feed)
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/news/{scope_id}", dependencies=[Depends(require_bearer)])
@@ -239,7 +239,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return read_news(scoped_workspace, scope_id, limit)
-        except RuntimeBlocked as exc:
+        except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/mcp")

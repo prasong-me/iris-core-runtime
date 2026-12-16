@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
 from iris_core_runtime import RuntimeConfig,RouteSpec,RuntimeController
-from iris_core_runtime.errors import RuntimeBlocked,DuplicateEvidenceError,PathJailViolation,RouteAttemptsExceeded
+from iris_core_runtime.errors import RuntimeGuardError,DuplicateEvidenceError,PathJailViolation,RouteAttemptsExceeded
 from iris_core_runtime.evidence import EvidenceLedger
 from iris_core_runtime.security import jailed_path
 
@@ -17,10 +17,10 @@ def config(tmp_path,primary='p',secondary='s',max_attempts=2):
 
 def test_two_tier_disabled_fails_closed(tmp_path):
     c=config(tmp_path); c=RuntimeConfig(False,c.primary_route,c.secondary_route,c.max_attempts_on_route,c.routes)
-    with pytest.raises(RuntimeBlocked,match='TWO_TIER'): RuntimeController(tmp_path,c)
+    with pytest.raises(RuntimeGuardError,match='TWO_TIER'): RuntimeController(tmp_path,c)
 
 def test_missing_secondary_fails_closed(tmp_path):
-    with pytest.raises(RuntimeBlocked,match='SECONDARY'): RuntimeController(tmp_path,config(tmp_path,secondary=None))
+    with pytest.raises(RuntimeGuardError,match='SECONDARY'): RuntimeController(tmp_path,config(tmp_path,secondary=None))
 
 def test_path_jail_rejects_escape(tmp_path):
     with pytest.raises(PathJailViolation): jailed_path(tmp_path,'../outside')
@@ -46,7 +46,7 @@ def test_primary_failure_falls_back_to_secondary(tmp_path,monkeypatch):
     assert result['success'] and result['selected_route']=='s'
     assert ctl.ledger.verify()['valid']
 
-def test_dispatch_replay_blocked(tmp_path,monkeypatch):
+def test_dispatch_replay_rejected(tmp_path,monkeypatch):
     import iris_core_runtime.controller as mod
     from iris_core_runtime.routes import RouteRunner,RouteResult
     class Runner(RouteRunner):
@@ -76,5 +76,7 @@ def test_both_routes_exception_records_finished_evidence(tmp_path,monkeypatch):
     monkeypatch.setitem(mod.RUNNERS,'python_callable',Exploding())
     ctl=RuntimeController(tmp_path,config(tmp_path,max_attempts=1)); result=ctl.dispatch('ev-both',{})
     assert result['success'] is False
+    assert result['status'] == 'recovery_pending'
+    assert result['recovery']['automatic_retry'] is False
     events=[r['event_type'] for r in ctl.ledger.read_recent(10)]
-    assert events==['DISPATCH_STARTED','DISPATCH_FINISHED']
+    assert events==['DISPATCH_STARTED','DISPATCH_RECOVERY_REQUIRED','DISPATCH_FINISHED']

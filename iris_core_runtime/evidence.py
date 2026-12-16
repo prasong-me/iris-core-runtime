@@ -2,7 +2,7 @@ from __future__ import annotations
 import hashlib, json, time
 from pathlib import Path
 from typing import Any
-from .errors import DuplicateEvidenceError, RuntimeBlocked
+from .errors import DuplicateEvidenceError, RuntimeGuardError
 from .security import exclusive_lock, jailed_path
 GENESIS_HASH='0'*64
 
@@ -21,18 +21,18 @@ class EvidenceLedger:
             if not line.strip(): continue
             try:
                 rec=json.loads(line); core={k:rec[k] for k in ('ts','event_type','prev_hash','payload')}; evidence_id=rec['payload'].get('evidence_id')
-            except Exception as exc: raise RuntimeBlocked(f'LEDGER_MALFORMED_LINE_{number}: {exc}') from exc
+            except Exception as exc: raise RuntimeGuardError(f'LEDGER_MALFORMED_LINE_{number}: {exc}') from exc
             if rec.get('prev_hash')!=prev or rec.get('entry_hash')!=digest(canonical_json(core)):
-                raise RuntimeBlocked(f'LEDGER_CHAIN_INVALID_LINE_{number}')
+                raise RuntimeGuardError(f'LEDGER_CHAIN_INVALID_LINE_{number}')
             if evidence_id:
-                if evidence_id in seen: raise RuntimeBlocked(f'LEDGER_DUPLICATE_EVIDENCE_ID:{evidence_id}')
+                if evidence_id in seen: raise RuntimeGuardError(f'LEDGER_DUPLICATE_EVIDENCE_ID:{evidence_id}')
                 seen.add(evidence_id)
             prev=rec['entry_hash']; records.append(rec)
         return records,prev,seen
     def append(self,event_type: str,payload: dict[str,Any]):
         if not isinstance(payload,dict): raise TypeError('payload must be a dict')
         evidence_id=payload.get('evidence_id')
-        if not isinstance(evidence_id,str) or not evidence_id.strip(): raise RuntimeBlocked('EVIDENCE_ID_REQUIRED')
+        if not isinstance(evidence_id,str) or not evidence_id.strip(): raise RuntimeGuardError('EVIDENCE_ID_REQUIRED')
         with exclusive_lock(self.lock):
             _,prev,seen=self._read_verify()
             if evidence_id in seen: raise DuplicateEvidenceError(f'DUPLICATE_EVIDENCE_ID:{evidence_id}')

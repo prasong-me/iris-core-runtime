@@ -25,3 +25,23 @@ def test_recovery_schema_preserves_running_jobs_and_migrates_legacy_failures():
     assert "DO $recovery$" in migration
     assert "$recovery$;" in migration
     assert "'failed'" not in SCHEMA
+
+
+def test_news_collection_partial_failure_enters_recovery():
+    from iris_core_runtime.news import collection_recovery_state
+
+    result = collection_recovery_state(
+        errors=[{"source": "feed-a", "error": "TimeoutError"}],
+        collected=[{"evidence_id": "news-1"}],
+    )
+    assert result["status"] == "recovery_pending"
+    assert result["partial_success"] is True
+    assert result["recovery"]["retryable"] is True
+    assert result["recovery"]["failed_sources"] == ["feed-a"]
+
+
+def test_news_collection_without_errors_is_collected():
+    from iris_core_runtime.news import collection_recovery_state
+
+    result = collection_recovery_state([], [{"evidence_id": "news-1"}])
+    assert result == {"status": "collected", "partial_success": False, "recovery": None}

@@ -12,7 +12,7 @@ import uuid
 from collections import Counter
 from typing import Any
 
-from .errors import RuntimeBlocked
+from .errors import RuntimeGuardError
 from .storage import get_ledger
 
 
@@ -84,7 +84,7 @@ def analyze_event(event: dict[str, Any]) -> dict[str, Any]:
 
 def ingest_behavior_event(workspace: Any, scope_id: str, event: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(event, dict) or not event:
-        raise RuntimeBlocked("BEHAVIOR_EVENT_MUST_BE_NONEMPTY_OBJECT")
+        raise RuntimeGuardError("BEHAVIOR_EVENT_MUST_BE_NONEMPTY_OBJECT")
     event_id = str(event.get("event_id") or uuid.uuid4())
     observed = dict(event)
     observed["event_id"] = event_id

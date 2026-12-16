@@ -15,10 +15,11 @@ def test_exhausted_retry_budget_enters_recovery_failed():
 
 
 def test_recovery_schema_preserves_running_jobs_and_migrates_legacy_failures():
-    migration = " ".join(RECOVERY_MIGRATION)
+    migration = RECOVERY_MIGRATION
     assert "DROP CONSTRAINT IF EXISTS iris_autonomous_jobs_status_check" in migration
     assert "WHERE status='failed'" in migration
     assert "'recovery_pending'" in migration
     assert "'recovering'" in migration
     assert "'recovery_failed'" in migration
+    assert "existing_definition" in migration
     assert "'failed'" not in SCHEMA

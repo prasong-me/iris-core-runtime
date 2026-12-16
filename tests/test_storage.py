@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from iris_core_runtime.errors import DuplicateEvidenceError, RuntimeBlocked
+from iris_core_runtime.errors import DuplicateEvidenceError, RuntimeGuardError
 from iris_core_runtime.storage import PostgresEvidenceLedger, PostgresSummaryStore, get_ledger
 
 
@@ -82,7 +82,7 @@ class FakeConn:
 def test_postgres_mode_requires_database_url(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_STORAGE_BACKEND", "postgres")
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(RuntimeBlocked, match="DATABASE_URL_REQUIRED_FOR_POSTGRES"):
+    with pytest.raises(RuntimeGuardError, match="DATABASE_URL_REQUIRED_FOR_POSTGRES"):
         get_ledger(tmp_path, "default")
 
 

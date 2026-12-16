@@ -22,4 +22,6 @@ def test_recovery_schema_preserves_running_jobs_and_migrates_legacy_failures():
     assert "'recovering'" in migration
     assert "'recovery_failed'" in migration
     assert "existing_definition" in migration
+    assert "DO $recovery$" in migration
+    assert "$recovery$;" in migration
     assert "'failed'" not in SCHEMA

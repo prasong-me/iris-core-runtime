@@ -59,27 +59,22 @@ The static operator console lives in `web/` and is published through GitHub Page
 ## Render deployment
 
 - **Status:** Render deployment is live.
-- **Public Runtime API:** https://iris-core-runtime.vercel.app
+- **Public Runtime API:** https://iris-core-runtime.onrender.com
 - **Render Service:** `iris-core-runtime`
 - **Render Service ID:** `srv-dcerqtetlv9c73bg6ik0`
 - **Deployed branch:** `main`
-- **Deploy ID:** `dep-dcerqu6tlv9c73bg6k20`
-- **Deployed commit:** `e6f6acc73abdb7ceb99f0ea7b18a133c3790cbe3`
 - **Runtime:** Python
 - **Build Command:** `pip install -r requirements.txt`
 - **Start Command:** `python -m uvicorn iris_core_runtime.api:app --host 0.0.0.0 --port $PORT`
-- **Health Check Path configured in Render:** Not configured in the service settings (the live `/health` endpoint itself responds successfully).
+- **Health Check Path:** `/health`
 - **Secret configuration:** `IRIS_API_TOKEN` is configured in Render. Its value is intentionally not recorded in this repository.
 
 ### Live HTTP smoke tests
 
 | Request | Result | Evidence |
 |---|---|---|
-| `GET /health` | **HTTP 200** — `{"status":"ok"}` | Executed against the public Render URL after deployment. |
-| `POST /run` without an Authorization token | **Expected HTTP 401** — `Invalid or missing bearer token` | The API's `require_bearer` dependency enforces this response. A live POST request was not executed in this verification run because no available outbound HTTP POST test client could complete the request. |
-
-The `POST /run` behavior is implemented in `iris_core_runtime/api.py`: the route depends on `require_bearer`, which raises HTTP 401 when the Bearer token is missing or invalid (provided `IRIS_API_TOKEN` is configured). The Render environment-variable key is present; the secret value is not exposed here.
-
+| `GET /health` | **HTTP 200** — `{"status":"ok"}` | Historical smoke-test result; recheck after each deploy. |
+| `POST /run` without an Authorization token | **Expected HTTP 401** — `Invalid or missing bearer token` | Route policy is implemented; live request must be tested separately. |
 
 ## AI behavior and data integrity intelligence
 
@@ -102,15 +97,20 @@ Initial sources: Cloudflare Blog, The Register Data Centre, and arXiv feeds for 
 
 All behavior and news endpoints require the existing operator Bearer token. Event payloads are treated as untrusted data. The collector only requests the fixed HTTPS feed allowlist; feed content is never executed.
 
-
-## Autonomous execution
+## Autonomous execution and recovery
 
 The repository includes a durable PostgreSQL-backed queue and a bounded worker:
 
-- `iris_core_runtime/autonomous.py` creates recurring `news_collect` and `ledger_verify` jobs, claims work with `FOR UPDATE SKIP LOCKED`, processes up to five jobs per invocation, retries failures up to three times, and recovers stale worker leases after ten minutes.
-- `.github/workflows/autonomous-worker.yml` invokes the worker every five minutes and supports manual dispatch.
-- `public.iris_autonomous_jobs` is provisioned by the Supabase migration `iris_autonomous_jobs_queue`.
-- The worker only executes built-in allowlisted job types; arbitrary shell commands or caller-supplied code are not accepted.
+- `iris_core_runtime/autonomous.py` schedules recurring `news_collect` and `ledger_verify` jobs.
+- Claims use `FOR UPDATE SKIP LOCKED`; the worker processes a bounded batch and uses a ten-minute lease.
+- A retryable failure transitions to `recovery_pending`; the next claim transitions it to `recovering`.
+- A successful recovery transitions to `succeeded`.
+- Exhausting the configured attempt budget transitions to `recovery_failed`, retaining the error for diagnosis.
+- Expired worker leases transition to `recovery_pending`, not back to an ordinary queued state.
+- Legacy rows with status `failed` are migrated to `recovery_failed`; existing job records are preserved.
+- Only built-in allowlisted job types run. Arbitrary shell commands or caller-supplied code are not accepted.
+
+The scheduled workflow runs every five minutes and can also be started manually. A `recovery_pending` job is a scheduled continuation, not a failed workflow run. A `recovery_failed` job is surfaced as a terminal recovery failure.
 
 ### Required one-time secret configuration
 
@@ -119,4 +119,4 @@ The repository includes a durable PostgreSQL-backed queue and a bounded worker:
 3. Set Render `IRIS_STORAGE_BACKEND=postgres` so API reads/writes and the autonomous worker use the same durable ledger.
 4. Confirm the GitHub Actions workflow run completes successfully, then verify new entries in `public.iris_evidence_ledger` and job states in `public.iris_autonomous_jobs`.
 
-The scheduled worker is not considered operational until the secret is configured and a scheduled or manual workflow run is observed succeeding. GitHub scheduled workflows can be delayed by GitHub; they are periodic best-effort scheduling, not a hard real-time guarantee.
+The scheduled worker is not considered operational until the secret is configured and a scheduled or manual workflow run is observed succeeding. GitHub scheduled workflows can be delayed; this is periodic best-effort scheduling, not a hard real-time guarantee.

@@ -108,6 +108,8 @@ The repository includes a durable PostgreSQL-backed queue and a bounded worker:
 - Exhausting the configured attempt budget transitions to `recovery_failed`, retaining the error for diagnosis.
 - Expired worker leases transition to `recovery_pending`, not back to an ordinary queued state.
 - Legacy rows with status `failed` are migrated to `recovery_failed`; existing job records are preserved.
+- A news collection with one or more failed feeds returns `recovery_pending`; the worker retries only the failed feed set while preserving already collected evidence.
+- If both dispatch routes exhaust their attempts, the controller records `DISPATCH_RECOVERY_REQUIRED` and returns `recovery_pending`. Automatic dispatch retry is withheld until possible side effects are reconciled.
 - Only built-in allowlisted job types run. Arbitrary shell commands or caller-supplied code are not accepted.
 
 The scheduled workflow runs every five minutes and can also be started manually. A `recovery_pending` job is a scheduled continuation, not a failed workflow run. A `recovery_failed` job is surfaced as a terminal recovery failure.

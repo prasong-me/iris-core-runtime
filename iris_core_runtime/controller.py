@@ -2,7 +2,7 @@ from __future__ import annotations
 from dataclasses import dataclass,field
 from pathlib import Path
 from typing import Any
-from .errors import RuntimeBlocked, RouteAttemptsExceeded
+from .errors import RuntimeGuardError, RouteAttemptsExceeded
 from .evidence import EvidenceLedger
 from .routes import RUNNERS,RouteResult,RouteSpec
 from .security import exclusive_lock,jailed_path
@@ -22,12 +22,12 @@ class RuntimeController:
         self.ledger=EvidenceLedger(self.workspace); self.lock=jailed_path(self.workspace,'.controller.lock')
         self._validate_config()
     def _validate_config(self):
-        if self.config.two_tier_mode is not True: raise RuntimeBlocked('TWO_TIER_MODE_MUST_BE_EXPLICITLY_ENABLED')
-        if not isinstance(self.config.max_attempts_on_route,int) or isinstance(self.config.max_attempts_on_route,bool) or self.config.max_attempts_on_route<1: raise RuntimeBlocked('MAX_ATTEMPTS_ON_ROUTE_MUST_BE_POSITIVE')
-        if not self.config.primary_route or self.config.primary_route not in self.config.routes: raise RuntimeBlocked('PRIMARY_ROUTE_NOT_CONFIGURED')
-        if not self.config.secondary_route or self.config.secondary_route not in self.config.routes: raise RuntimeBlocked('SECONDARY_ROUTE_REQUIRED_IN_TWO_TIER_MODE')
+        if self.config.two_tier_mode is not True: raise RuntimeGuardError('TWO_TIER_MODE_MUST_BE_EXPLICITLY_ENABLED')
+        if not isinstance(self.config.max_attempts_on_route,int) or isinstance(self.config.max_attempts_on_route,bool) or self.config.max_attempts_on_route<1: raise RuntimeGuardError('MAX_ATTEMPTS_ON_ROUTE_MUST_BE_POSITIVE')
+        if not self.config.primary_route or self.config.primary_route not in self.config.routes: raise RuntimeGuardError('PRIMARY_ROUTE_NOT_CONFIGURED')
+        if not self.config.secondary_route or self.config.secondary_route not in self.config.routes: raise RuntimeGuardError('SECONDARY_ROUTE_REQUIRED_IN_TWO_TIER_MODE')
         for route_id,spec in self.config.routes.items():
-            if route_id!=spec.route_id or spec.kind not in RUNNERS: raise RuntimeBlocked(f'INVALID_ROUTE_SPEC:{route_id}')
+            if route_id!=spec.route_id or spec.kind not in RUNNERS: raise RuntimeGuardError(f'INVALID_ROUTE_SPEC:{route_id}')
     def _run_route(self,route_id,payload):
         spec=self.config.routes[route_id]; runner=RUNNERS[spec.kind]; results=[]
         for attempt in range(1,self.config.max_attempts_on_route+1):
@@ -37,8 +37,8 @@ class RuntimeController:
             if result.ok: return result,results
         exc=RouteAttemptsExceeded(f'MAX_ATTEMPTS_EXHAUSTED:{route_id}:{self.config.max_attempts_on_route}'); exc.results=results; raise exc
     def dispatch(self,evidence_id: str,payload: dict[str,Any])->dict[str,Any]:
-        if not isinstance(evidence_id,str) or not evidence_id.strip(): raise RuntimeBlocked('EVIDENCE_ID_REQUIRED')
-        if not isinstance(payload,dict): raise RuntimeBlocked('PAYLOAD_MUST_BE_OBJECT')
+        if not isinstance(evidence_id,str) or not evidence_id.strip(): raise RuntimeGuardError('EVIDENCE_ID_REQUIRED')
+        if not isinstance(payload,dict): raise RuntimeGuardError('PAYLOAD_MUST_BE_OBJECT')
         with exclusive_lock(self.lock):
             self.ledger.append('DISPATCH_STARTED',{'evidence_id':evidence_id,'primary_route':self.config.primary_route,'secondary_route':self.config.secondary_route})
             route_results=[]; selected=None
@@ -49,7 +49,37 @@ class RuntimeController:
                 except RouteAttemptsExceeded as exc:
                     attempts=getattr(exc,'results',None) or [RouteResult(route_id,False,error=str(exc))]
                     route_results.extend(attempts)
-            success=selected is not None
-            final={'evidence_id':evidence_id,'success':success,'selected_route':selected.route_id if selected else None,'attempts':[{'route_id':r.route_id,'ok':r.ok,'error':r.error,'returncode':r.returncode} for r in route_results]}
-            self.ledger.append('DISPATCH_FINISHED',{**final,'evidence_id':evidence_id+':result','correlation_id':evidence_id})
+            success = selected is not None
+            final = {
+                'evidence_id': evidence_id,
+                'success': success,
+                'status': 'succeeded' if success else 'recovery_pending',
+                'selected_route': selected.route_id if selected else None,
+                'attempts': [
+                    {'route_id': r.route_id, 'ok': r.ok, 'error': r.error, 'returncode': r.returncode}
+                    for r in route_results
+                ],
+            }
+            if not success:
+                recovery = {
+                    'status': 'recovery_pending',
+                    'cause': 'ALL_CONFIGURED_ROUTES_EXHAUSTED',
+                    'automatic_retry': False,
+                    'retry_safety': 'UNKNOWN',
+                    'next_action': 'Inspect route failures and reconcile possible side effects before retrying.',
+                }
+                final['recovery'] = recovery
+                self.ledger.append(
+                    'DISPATCH_RECOVERY_REQUIRED',
+                    {
+                        'evidence_id': evidence_id + ':recovery',
+                        'correlation_id': evidence_id,
+                        'recovery': recovery,
+                        'attempts': final['attempts'],
+                    },
+                )
+            self.ledger.append(
+                'DISPATCH_FINISHED',
+                {**final, 'evidence_id': evidence_id + ':result', 'correlation_id': evidence_id},
+            )
             return final

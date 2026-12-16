@@ -33,5 +33,16 @@ jobs:
           IRIS_STORAGE_BACKEND: postgres
           IRIS_AUTONOMOUS_SCOPE: default
         run: |
-          test -n "$DATABASE_URL" || (echo "IRIS_DATABASE_URL GitHub Actions secret is missing" && exit 2)
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::warning::RECOVERY_PENDING — autonomous worker was not executed because IRIS_DATABASE_URL is not configured."
+            {
+              echo "## RECOVERY_PENDING"
+              echo ""
+              echo "- **Execution:** NOT_EXECUTED"
+              echo "- **Cause:** GitHub Actions secret `IRIS_DATABASE_URL` is not configured."
+              echo "- **Recovery action:** Add the Supabase PostgreSQL connection string as the `IRIS_DATABASE_URL` repository secret."
+              echo "- **Safety:** No local or fallback storage is substituted; no task is falsely marked as processed."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           python -m iris_core_runtime.autonomous

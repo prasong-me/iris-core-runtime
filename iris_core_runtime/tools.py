@@ -16,7 +16,7 @@ from typing import Any, Callable
 from .controller import RuntimeConfig, RuntimeController
 from .behavior import behavior_report, ingest_behavior_event
 from .news import collect_news, read_news
-from .errors import RuntimeBlocked
+from .errors import RuntimeGuardError
 from .routes import RouteSpec
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
 
@@ -47,21 +47,21 @@ class ToolSpec:
 
 def _require_object(arguments: Any) -> dict[str, Any]:
     if not isinstance(arguments, dict):
-        raise RuntimeBlocked("TOOL_ARGUMENTS_MUST_BE_OBJECT")
+        raise RuntimeGuardError("TOOL_ARGUMENTS_MUST_BE_OBJECT")
     return arguments
 
 
 def _string_arg(arguments: dict[str, Any], key: str, default: str | None = None) -> str:
     value = arguments.get(key, default)
     if not isinstance(value, str) or not value.strip():
-        raise RuntimeBlocked(f"TOOL_ARGUMENT_REQUIRED:{key}")
+        raise RuntimeGuardError(f"TOOL_ARGUMENT_REQUIRED:{key}")
     return value
 
 
 def _positive_int(arguments: dict[str, Any], key: str, default: int) -> int:
     value = arguments.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool) or value < 1:
-        raise RuntimeBlocked(f"TOOL_ARGUMENT_INVALID:{key}")
+        raise RuntimeGuardError(f"TOOL_ARGUMENT_INVALID:{key}")
     return min(value, 100)
 
 
@@ -69,20 +69,20 @@ def server_routes() -> dict[str, RouteSpec]:
     """Route definitions come from the deployment, never from the caller."""
     raw = os.getenv("IRIS_ROUTES", "").strip()
     if not raw:
-        raise RuntimeBlocked("IRIS_ROUTES_NOT_CONFIGURED")
+        raise RuntimeGuardError("IRIS_ROUTES_NOT_CONFIGURED")
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise RuntimeBlocked(f"IRIS_ROUTES_INVALID_JSON: {exc}") from exc
+        raise RuntimeGuardError(f"IRIS_ROUTES_INVALID_JSON: {exc}") from exc
     if not isinstance(parsed, dict) or not parsed:
-        raise RuntimeBlocked("IRIS_ROUTES_MUST_BE_OBJECT")
+        raise RuntimeGuardError("IRIS_ROUTES_MUST_BE_OBJECT")
     routes: dict[str, RouteSpec] = {}
     for route_id, spec in parsed.items():
         if not isinstance(route_id, str) or not isinstance(spec, dict) or not isinstance(spec.get("kind"), str):
-            raise RuntimeBlocked(f"IRIS_ROUTES_INVALID_ROUTE:{route_id}")
+            raise RuntimeGuardError(f"IRIS_ROUTES_INVALID_ROUTE:{route_id}")
         config = spec.get("config", {})
         if not isinstance(config, dict):
-            raise RuntimeBlocked(f"IRIS_ROUTES_INVALID_CONFIG:{route_id}")
+            raise RuntimeGuardError(f"IRIS_ROUTES_INVALID_CONFIG:{route_id}")
         routes[route_id] = RouteSpec(route_id=route_id, kind=spec["kind"], config=config)
     return routes
 
@@ -95,7 +95,7 @@ def dispatch_config() -> RuntimeConfig:
     try:
         attempts = int(attempts_raw)
     except ValueError as exc:
-        raise RuntimeBlocked(f"IRIS_MAX_ATTEMPTS_INVALID: {attempts_raw}") from exc
+        raise RuntimeGuardError(f"IRIS_MAX_ATTEMPTS_INVALID: {attempts_raw}") from exc
     return RuntimeConfig(
         two_tier_mode=True,
         primary_route=primary,
@@ -133,7 +133,7 @@ def dispatch(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     evidence_id = _string_arg(arguments, "evidence_id")
     payload = arguments.get("payload")
     if not isinstance(payload, dict):
-        raise RuntimeBlocked("TOOL_ARGUMENT_REQUIRED:payload")
+        raise RuntimeGuardError("TOOL_ARGUMENT_REQUIRED:payload")
     scoped_workspace = ctx.resolve_scope(scope_id)
     config = dispatch_config()
     controller = RuntimeController(scoped_workspace, config)
@@ -156,7 +156,7 @@ def save_summary(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     summary_text = _string_arg(arguments, "summary_text")
     refs = arguments.get("artifact_refs", [])
     if not isinstance(refs, list) or not all(isinstance(ref, str) for ref in refs):
-        raise RuntimeBlocked("TOOL_ARGUMENT_INVALID:artifact_refs")
+        raise RuntimeGuardError("TOOL_ARGUMENT_INVALID:artifact_refs")
     saved = get_summary_store(ctx.resolve_scope(scope_id)).save_summary(scope_id, window_id, summary_text, refs)
     return {"status": "saved", **saved}
 
@@ -166,7 +166,7 @@ def record_behavior(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, An
     scope_id = _string_arg(arguments, "scope_id", "default")
     event = arguments.get("event")
     if not isinstance(event, dict):
-        raise RuntimeBlocked("TOOL_ARGUMENT_REQUIRED:event")
+        raise RuntimeGuardError("TOOL_ARGUMENT_REQUIRED:event")
     return ingest_behavior_event(ctx.resolve_scope(scope_id), scope_id, event)
 
 

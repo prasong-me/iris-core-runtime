@@ -8,7 +8,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from typing import Any
 
-from .errors import RuntimeBlocked
+from .errors import RuntimeGuardError
 from .storage import get_ledger
 
 
@@ -29,6 +29,23 @@ def _text(node: ET.Element, names: tuple[str, ...]) -> str:
     return ""
 
 
+def collection_recovery_state(
+    errors: list[dict[str, str]], collected: list[dict[str, Any]]
+) -> dict[str, Any]:
+    if not errors:
+        return {"status": "collected", "partial_success": False, "recovery": None}
+    return {
+        "status": "recovery_pending",
+        "partial_success": bool(collected),
+        "recovery": {
+            "status": "recovery_pending",
+            "retryable": True,
+            "failed_sources": [item["source"] for item in errors],
+            "next_action": "Retry only the failed allowlisted feeds; preserve already collected evidence.",
+        },
+    }
+
+
 def collect_news(workspace: Any, scope_id: str, max_items_per_feed: int = 15, timeout: int = 12) -> dict[str, Any]:
     ledger = get_ledger(workspace, scope_id)
     collected: list[dict[str, Any]] = []
@@ -39,7 +56,7 @@ def collect_news(workspace: Any, scope_id: str, max_items_per_feed: int = 15, ti
             request = urllib.request.Request(url, headers={"User-Agent": "IRIS-News-Collector/1.0"})
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 if response.status != 200:
-                    raise RuntimeBlocked("NEWS_FEED_HTTP_" + str(response.status))
+                    raise RuntimeGuardError("NEWS_FEED_HTTP_" + str(response.status))
                 raw = response.read(2_000_000)
             root = ET.fromstring(raw)
             nodes = root.findall(".//item") or root.findall(".//{http://www.w3.org/2005/Atom}entry")
@@ -79,7 +96,7 @@ def collect_news(workspace: Any, scope_id: str, max_items_per_feed: int = 15, ti
             errors.append({"source": source, "error": type(exc).__name__ + ": " + str(exc)[:300]})
             feed_counts[source] = 0
     return {
-        "status": "partial" if errors and collected else ("blocked" if errors else "collected"),
+        **collection_recovery_state(errors, collected),
         "source_count": len(NEWS_FEEDS),
         "feeds": feed_counts,
         "new_items": len(collected),

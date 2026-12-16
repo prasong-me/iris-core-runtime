@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .errors import DuplicateEvidenceError, RuntimeBlocked
+from .errors import DuplicateEvidenceError, RuntimeGuardError
 from .evidence import GENESIS_HASH, EvidenceLedger, canonical_json, digest
 from .security import exclusive_lock, jailed_path
 
@@ -16,7 +16,7 @@ class PostgresEvidenceLedger:
 
     def __init__(self, database_url: str, scope_id: str, connect_fn: Any | None = None):
         if not database_url or not database_url.strip():
-            raise RuntimeBlocked("DATABASE_URL_REQUIRED_FOR_POSTGRES")
+            raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         self.database_url = database_url.strip()
         self.scope_id = scope_id
         self._connect_fn = connect_fn
@@ -27,7 +27,7 @@ class PostgresEvidenceLedger:
         try:
             import psycopg
         except ImportError as exc:
-            raise RuntimeBlocked(f"PSYCOPG_NOT_INSTALLED: {exc}") from exc
+            raise RuntimeGuardError(f"PSYCOPG_NOT_INSTALLED: {exc}") from exc
         return psycopg.connect(self.database_url)
 
     def _read_verify_rows(self, rows: list[tuple[Any, ...]]) -> tuple[list[dict[str, Any]], str, set[str]]:
@@ -39,11 +39,11 @@ class PostgresEvidenceLedger:
             payload = json.loads(payload_raw) if isinstance(payload_raw, str) else payload_raw
             core = {"ts": ts, "event_type": event_type, "prev_hash": prev_hash, "payload": payload}
             if prev_hash != prev or entry_hash != digest(canonical_json(core)):
-                raise RuntimeBlocked(f"LEDGER_CHAIN_INVALID_ROW_{idx}")
+                raise RuntimeGuardError(f"LEDGER_CHAIN_INVALID_ROW_{idx}")
             evidence_id = payload.get("evidence_id") if isinstance(payload, dict) else None
             if evidence_id:
                 if evidence_id in seen:
-                    raise RuntimeBlocked(f"LEDGER_DUPLICATE_EVIDENCE_ID:{evidence_id}")
+                    raise RuntimeGuardError(f"LEDGER_DUPLICATE_EVIDENCE_ID:{evidence_id}")
                 seen.add(evidence_id)
             prev = entry_hash
             records.append({**core, "entry_hash": entry_hash})
@@ -54,7 +54,7 @@ class PostgresEvidenceLedger:
             raise TypeError("payload must be a dict")
         evidence_id = payload.get("evidence_id")
         if not isinstance(evidence_id, str) or not evidence_id.strip():
-            raise RuntimeBlocked("EVIDENCE_ID_REQUIRED")
+            raise RuntimeGuardError("EVIDENCE_ID_REQUIRED")
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (self.scope_id,))
@@ -162,7 +162,7 @@ class PostgresSummaryStore:
 
     def __init__(self, database_url: str, connect_fn: Any | None = None):
         if not database_url or not database_url.strip():
-            raise RuntimeBlocked("DATABASE_URL_REQUIRED_FOR_POSTGRES")
+            raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         self.database_url = database_url.strip()
         self._connect_fn = connect_fn
 
@@ -172,7 +172,7 @@ class PostgresSummaryStore:
         try:
             import psycopg
         except ImportError as exc:
-            raise RuntimeBlocked(f"PSYCOPG_NOT_INSTALLED: {exc}") from exc
+            raise RuntimeGuardError(f"PSYCOPG_NOT_INSTALLED: {exc}") from exc
         return psycopg.connect(self.database_url)
 
     def save_summary(
@@ -222,7 +222,7 @@ class PostgresSummaryStore:
 def resolve_storage_mode() -> str:
     mode = os.getenv("IRIS_STORAGE_BACKEND", "auto").strip().lower()
     if mode not in {"auto", "file", "postgres"}:
-        raise RuntimeBlocked(f"INVALID_STORAGE_BACKEND: {mode}")
+        raise RuntimeGuardError(f"INVALID_STORAGE_BACKEND: {mode}")
     return mode
 
 
@@ -231,7 +231,7 @@ def get_ledger(scoped_workspace: Path, scope_id: str) -> EvidenceLedger | Postgr
     db_url = os.getenv("DATABASE_URL", "").strip()
     if mode == "postgres":
         if not db_url:
-            raise RuntimeBlocked("DATABASE_URL_REQUIRED_FOR_POSTGRES")
+            raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         return PostgresEvidenceLedger(db_url, scope_id)
     if mode == "auto" and db_url:
         return PostgresEvidenceLedger(db_url, scope_id)
@@ -243,7 +243,7 @@ def get_summary_store(scoped_workspace: Path) -> FileSummaryStore | PostgresSumm
     db_url = os.getenv("DATABASE_URL", "").strip()
     if mode == "postgres":
         if not db_url:
-            raise RuntimeBlocked("DATABASE_URL_REQUIRED_FOR_POSTGRES")
+            raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         return PostgresSummaryStore(db_url)
     if mode == "auto" and db_url:
         return PostgresSummaryStore(db_url)

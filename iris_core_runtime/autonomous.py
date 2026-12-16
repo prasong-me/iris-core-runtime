@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS iris_autonomous_jobs_due
 """
 
 RECOVERY_MIGRATION = """
-DO $
+DO $recovery$
 DECLARE
     existing_definition TEXT;
 BEGIN
@@ -62,7 +62,7 @@ BEGIN
                         'succeeded','recovery_failed'));
     END IF;
 END
-$;
+$recovery$;
 """
 
 
@@ -87,8 +87,7 @@ class AutonomousWorker:
     def initialize(self):
         with self.connect() as conn:
             conn.execute(SCHEMA)
-            for statement in RECOVERY_MIGRATION:
-                conn.execute(statement)
+            conn.execute(RECOVERY_MIGRATION)
             conn.execute(
                 """UPDATE iris_autonomous_jobs
                    SET status='recovery_pending',

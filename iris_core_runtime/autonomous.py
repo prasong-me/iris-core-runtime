@@ -36,17 +36,34 @@ CREATE INDEX IF NOT EXISTS iris_autonomous_jobs_due
  ON iris_autonomous_jobs(status, run_at, id);
 """
 
-RECOVERY_MIGRATION = (
-    # Replace the original CHECK constraint without losing queued/running jobs.
-    "ALTER TABLE iris_autonomous_jobs "
-    "DROP CONSTRAINT IF EXISTS iris_autonomous_jobs_status_check",
-    # Preserve old terminal failures as explicit recovery work.
-    "UPDATE iris_autonomous_jobs SET status='recovery_failed' WHERE status='failed'",
-    "ALTER TABLE iris_autonomous_jobs "
-    "ADD CONSTRAINT iris_autonomous_jobs_status_check CHECK "
-    "(status IN ('queued','running','recovering','recovery_pending',"
-    "'succeeded','recovery_failed'))",
-)
+RECOVERY_MIGRATION = """
+DO $
+DECLARE
+    existing_definition TEXT;
+BEGIN
+    SELECT pg_get_constraintdef(oid)
+      INTO existing_definition
+      FROM pg_constraint
+     WHERE conname='iris_autonomous_jobs_status_check'
+       AND conrelid='iris_autonomous_jobs'::regclass;
+
+    IF existing_definition IS NULL
+       OR POSITION('recovery_pending' IN existing_definition)=0
+       OR POSITION('recovering' IN existing_definition)=0
+       OR POSITION('recovery_failed' IN existing_definition)=0 THEN
+        ALTER TABLE iris_autonomous_jobs
+            DROP CONSTRAINT IF EXISTS iris_autonomous_jobs_status_check;
+        UPDATE iris_autonomous_jobs
+           SET status='recovery_failed'
+         WHERE status='failed';
+        ALTER TABLE iris_autonomous_jobs
+            ADD CONSTRAINT iris_autonomous_jobs_status_check CHECK
+            (status IN ('queued','running','recovering','recovery_pending',
+                        'succeeded','recovery_failed'));
+    END IF;
+END
+$;
+"""
 
 
 def recovery_status_for_failure(attempts: int, max_attempts: int) -> str:

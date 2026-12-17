@@ -27,10 +27,11 @@ Additional repository observations:
 - Supabase project: `IRIS-Continuity-Store`, ref `jxpqkaevlqhddovpvjib`, status `ACTIVE_HEALTHY`.
 - Edge Functions: `iris-autonomous-worker` ACTIVE v3; `iris-runtime-gateway` ACTIVE v1.
 - Cron job `iris-autonomous-worker-every-five-minutes`: active, schedule `*/5 * * * *`.
-- Latest SQL read-back: 72 autonomous jobs, 72 succeeded, 0 pending, 0 failed; 40 runs, 40 succeeded, 0 failed.
-- Evidence ledger: 130 rows; 130 non-null evidence IDs; 130 unique evidence IDs; latest row id 130; latest observed head `d3456f65b446c8a7163b80b22077d9672037249b4277f91683eafac9dbae4`.
+- Latest SQL read-back: 74 autonomous jobs, 74 succeeded; 41 runs, 41 succeeded.
+- Global evidence ledger: 132 rows and 132 unique evidence IDs across scopes. Scope `default`: 130 entries, verified by the Gateway; scope `iris-control`: 2 entries.
+- Latest `default` scope head: `203e71f0c6073a3c038cb0ef09fd211f3532290d08bc7b3a067dd8037e23cb73`.
 - Supabase issue checks returned no findings; security, performance, and health checks were complete.
-- Earlier authenticated Gateway tests in the same work session returned HTTP 200 for valid token health/ledger/summary operations, HTTP 403 for invalid token, and valid hash-chain verification. These are prior read-back results, not proof that Render currently has the credential.
+- Current authenticated Gateway read-back through Supabase `pg_net`: HTTP 200, `verification.valid=true`, 130 entries in scope `default`, head `203e71f0c6073a3c038cb0ef09fd211f3532290d08bc7b3a067dd8037e23cb73`. Earlier valid-token health/ledger/summary tests returned HTTP 200; invalid token returned HTTP 403. This verifies Gateway-to-database access from inside Supabase, not Render-to-Gateway access.
 
 ## 3. OBSERVED — Runtime and Gateway contract
 
@@ -60,11 +61,10 @@ Commit `6140218af1b6d5424fd5ca4ef73c2509dc24e68d` updates `render.yaml` to decla
 - `IRIS_SUPABASE_GATEWAY_TOKEN` as a manually supplied secret
 - `IRIS_API_TOKEN` as a manually supplied secret
 
-At the time of this audit read-back:
-- Vercel Runtime production deployment for this commit was BUILDING.
-- GitHub Intelligence Tests run 48 was IN_PROGRESS.
-- Render had not yet returned a deployment record for this new commit.
-These must be read back before marking the commit fully deployed.
+Read-back after the change:
+- Commit `6140218` Vercel production deployment reached READY; GitHub Intelligence Tests run 48 completed SUCCESS.
+- Checklist commit `0aceca9` Vercel production deployment reached READY; GitHub Intelligence Tests run 49 completed SUCCESS.
+- Render's latest deployment list still shows `c547588` as LIVE; no Render deployment for `6140218` or `0aceca9` was observed. Render's service setting reports auto-deploy enabled, but the latest Git commits are not yet proven deployed there.
 
 ## 6. Five consolidation approaches
 
@@ -82,9 +82,10 @@ These must be read back before marking the commit fully deployed.
 - [x] Supabase project ACTIVE_HEALTHY.
 - [x] Autonomous Worker Edge Function ACTIVE v3.
 - [x] Five-minute Cron active.
-- [x] Job claim/process/finish/read-back evidenced: 72/72 succeeded.
-- [x] Run history evidenced: 40/40 succeeded.
-- [x] Append-only ledger has 130 unique evidence IDs.
+- [x] Job claim/process/finish/read-back evidenced: 74/74 succeeded.
+- [x] Run history evidenced: 41/41 succeeded.
+- [x] Append-only ledger has 132 unique evidence IDs across scopes.
+- [x] Gateway read-back returned HTTP 200 and verified the 130-entry `default` scope hash chain.
 - [x] Supabase security/performance/health checks complete with no findings.
 - [ ] Continue observing subsequent scheduled cycles and preserve append-only evidence.
 
@@ -104,9 +105,11 @@ These must be read back before marking the commit fully deployed.
 
 ### Latest commit and platform deployments
 - [x] `render.yaml` aligned with the Gateway-only Runtime storage path in commit `6140218`.
-- [ ] Wait for GitHub tests on `6140218` to finish and read back their conclusion.
-- [ ] Verify Vercel Runtime production deployment for `6140218` reaches READY.
-- [ ] Verify Render auto-deploy for `6140218` reaches LIVE.
+- [x] GitHub Intelligence Tests on `6140218` completed SUCCESS (run 48).
+- [x] Vercel Runtime production deployment for `6140218` reached READY.
+- [x] GitHub Intelligence Tests on `0aceca9` completed SUCCESS (run 49).
+- [x] Vercel Runtime production deployment for `0aceca9` reached READY.
+- [ ] Verify Render deployment for `6140218` / `0aceca9` reaches LIVE; latest Render deployment still points to `c547588`.
 - [ ] Re-check Render `/health` and `/tools` after deploy.
 - [ ] Confirm deployed commit SHA matches across GitHub, Render, and Vercel.
 
@@ -133,4 +136,6 @@ These must be read back before marking the commit fully deployed.
 - 2026-12-17: Confirmed Replit Agent returned no reply on two attempts for each IRIS app; source binding remains UNKNOWN.
 - 2026-12-17: Confirmed Render Gateway token key is absent; secret transfer was blocked by the platform safety gate.
 - 2026-12-17: Changed Render storage mode to explicit `supabase_http`; deployment `dep-dchu542vcj2c73d8gsk0` read back LIVE.
-- 2026-12-17: Updated `render.yaml` in commit `6140218af1b6d5424fd5ca4ef73c2509dc24e68d`; follow-up CI and deployments remain pending read-back.
+- 2026-12-17: Updated `render.yaml` in commit `6140218af1b6d5424fd5ca4ef73c2509dc24e68d`; Vercel READY and Intelligence Tests run 48 SUCCESS; Render deployment for this commit not observed.
+- 2026-12-17: Added this checklist in commit `0aceca92c86ab99f3ebff1593162730795666cc4`; Vercel READY and Intelligence Tests run 49 SUCCESS; Render deployment for this commit not observed.
+- 2026-12-17: Re-read Supabase counts: 74/74 jobs, 41/41 runs, 132 unique ledger IDs; Gateway read-back HTTP 200 with valid 130-entry `default` chain.

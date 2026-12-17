@@ -28,10 +28,10 @@ Additional repository observations:
 - Edge Functions: `iris-autonomous-worker` ACTIVE v3; `iris-runtime-gateway` ACTIVE v1.
 - Cron job `iris-autonomous-worker-every-five-minutes`: active, schedule `*/5 * * * *`.
 - Latest SQL read-back: 74 autonomous jobs, 74 succeeded; 41 runs, 41 succeeded.
-- Global evidence ledger: 132 rows and 132 unique evidence IDs across scopes. Scope `default`: 130 entries, verified by the Gateway; scope `iris-control`: 2 entries.
-- Latest `default` scope head: `203e71f0c6073a3c038cb0ef09fd211f3532290d08bc7b3a067dd8037e23cb73`.
+- Global evidence ledger: 133 rows and 133 unique evidence IDs across scopes. Scope `default`: 131 entries, verified by the Gateway; scope `iris-control`: 2 entries.
+- Latest `default` scope head: `b62154c2e04830c9f08583351a948c64afcd509564da3b1fe027ab95f67fa7a5`.
 - Supabase issue checks returned no findings; security, performance, and health checks were complete.
-- Current authenticated Gateway read-back through Supabase `pg_net`: HTTP 200, `verification.valid=true`, 130 entries in scope `default`, head `203e71f0c6073a3c038cb0ef09fd211f3532290d08bc7b3a067dd8037e23cb73`. Earlier valid-token health/ledger/summary tests returned HTTP 200; invalid token returned HTTP 403. This verifies Gateway-to-database access from inside Supabase, not Render-to-Gateway access.
+- Current authenticated Gateway read-back through Supabase `pg_net`: HTTP 200, `verification.valid=true`, 131 entries in scope `default`, head `b62154c2e04830c9f08583351a948c64afcd509564da3b1fe027ab95f67fa7a5`. Earlier valid-token health/ledger/summary tests returned HTTP 200; invalid token returned HTTP 403. This verifies Gateway-to-database access from inside Supabase, not Render-to-Gateway access.
 
 ## 3. OBSERVED — Runtime and Gateway contract
 
@@ -84,8 +84,9 @@ Read-back after the change:
 - [x] Five-minute Cron active.
 - [x] Job claim/process/finish/read-back evidenced: 74/74 succeeded.
 - [x] Run history evidenced: 41/41 succeeded.
-- [x] Append-only ledger has 132 unique evidence IDs across scopes.
-- [x] Gateway read-back returned HTTP 200 and verified the 130-entry `default` scope hash chain.
+- [x] Append-only ledger has 133 unique evidence IDs across scopes.
+- [x] Gateway read-back returned HTTP 200 and verified the 131-entry `default` scope hash chain.
+- [x] Appended audit evidence `platform-audit-20261217T132756Z` and read it back through the authenticated Gateway.
 - [x] Supabase security/performance/health checks complete with no findings.
 - [ ] Continue observing subsequent scheduled cycles and preserve append-only evidence.
 
@@ -138,4 +139,5 @@ Read-back after the change:
 - 2026-12-17: Changed Render storage mode to explicit `supabase_http`; deployment `dep-dchu542vcj2c73d8gsk0` read back LIVE.
 - 2026-12-17: Updated `render.yaml` in commit `6140218af1b6d5424fd5ca4ef73c2509dc24e68d`; Vercel READY and Intelligence Tests run 48 SUCCESS; Render deployment for this commit not observed.
 - 2026-12-17: Added this checklist in commit `0aceca92c86ab99f3ebff1593162730795666cc4`; Vercel READY and Intelligence Tests run 49 SUCCESS; Render deployment for this commit not observed.
-- 2026-12-17: Re-read Supabase counts: 74/74 jobs, 41/41 runs, 132 unique ledger IDs; Gateway read-back HTTP 200 with valid 130-entry `default` chain.
+- 2026-12-17: Re-read Supabase counts: 74/74 jobs, 41/41 runs, 133 unique ledger IDs; Gateway read-back HTTP 200 with valid 131-entry `default` chain.
+- 2026-12-17: Appended and read back `platform-audit-20261217T132756Z`; resulting Gateway verification head `b62154c2e04830c9f08583351a948c64afcd509564da3b1fe027ab95f67fa7a5`.

@@ -9,5 +9,9 @@ services:
     envVars:
       - key: IRIS_API_TOKEN
         sync: false
-      - key: DATABASE_URL
+      - key: IRIS_STORAGE_BACKEND
+        value: supabase_http
+      - key: IRIS_SUPABASE_GATEWAY_URL
+        value: https://jxpqkaevlqhddovpvjib.supabase.co/functions/v1/iris-runtime-gateway
+      - key: IRIS_SUPABASE_GATEWAY_TOKEN
         sync: false

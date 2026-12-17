@@ -19,6 +19,7 @@ from .news import collect_news, read_news
 from .errors import RuntimeGuardError
 from .routes import RouteSpec
 from .storage import get_ledger, get_summary_store, storage_backend_name
+from . import resume as resume_ops
 
 SERVICE_NAME = "iris-core-runtime"
 
@@ -273,6 +274,36 @@ def build_catalog(ctx: ToolContext) -> dict[str, ToolSpec]:
             description="Read collected news items and verify the evidence ledger.",
             input_schema={"type": "object", "properties": {"scope_id": scope_field, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
             handler=read_news_tool,
+        ),
+        ToolSpec(
+            name="resume_load",
+            description="Load the canonical Portable-Memory-Ledger index from GitHub main and return its source SHA and content.",
+            input_schema={"type": "object", "properties": {}},
+            handler=resume_ops.load,
+        ),
+        ToolSpec(
+            name="resume_locate",
+            description="Locate topics and source paths in the canonical Resume Memory Index.",
+            input_schema={"type": "object", "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 500}}, "required": ["query"]},
+            handler=resume_ops.locate,
+        ),
+        ToolSpec(
+            name="resume_reconstruct",
+            description="Reconstruct prior work from the canonical Memory Index, selected source files, and verified IRIS runtime evidence.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 8}}},
+            handler=resume_ops.reconstruct,
+        ),
+        ToolSpec(
+            name="resume_continue",
+            description="Reconstruct a task's latest context and optionally dispatch the task through the runtime's configured route when allow_dispatch is true.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "task": {"type": "string", "minLength": 1, "maxLength": 4000}, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 8}, "allow_dispatch": {"type": "boolean"}, "evidence_id": {"type": "string", "maxLength": 160}}, "required": ["task"]},
+            handler=resume_ops.continue_work,
+        ),
+        ToolSpec(
+            name="resume_save",
+            description="Append a Resume record to the IRIS evidence ledger with hash-chain verification. This runtime write does not commit to GitHub.",
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "evidence_id": {"type": "string", "minLength": 1, "maxLength": 160}, "title": {"type": "string", "minLength": 1, "maxLength": 300}, "content": {"type": "string", "minLength": 1, "maxLength": 20000}, "evidence_status": {"type": "string", "enum": ["OBSERVED", "DECLARED", "UNKNOWN", "BLOCKED"]}, "artifact_refs": {"type": "array", "items": {"type": "string"}, "maxItems": 30}}, "required": ["evidence_id", "title", "content"]},
+            handler=resume_ops.save,
         ),
     ]
     return {spec.name: spec for spec in specs}

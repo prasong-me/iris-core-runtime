@@ -1,6 +1,6 @@
 # IRIS Core Runtime
 
-A fail-closed two-tier dispatcher with concrete command, HTTPS JSON, and Python callable route adapters; path-jail enforcement; `fcntl.flock` serialization; and an append-only SHA-256 evidence chain.
+A FastAPI application runtime with a fail-closed two-tier dispatcher, concrete command/HTTPS/Python route adapters, OpenAI Agents SDK execution, Supabase HTTP storage, and an append-only SHA-256 evidence chain.
 
 ## Safety contract
 - `two_tier_mode` must be explicitly `True` and both primary and secondary routes must be configured.
@@ -8,6 +8,14 @@ A fail-closed two-tier dispatcher with concrete command, HTTPS JSON, and Python 
 - Evidence IDs are reserved before route side effects; duplicate IDs are rejected under a file lock.
 - Route adapters are real executors, not `ROUTE_1..3` mocks. Command execution does not use a shell; HTTP requires HTTPS.
 - All runtime-owned paths are resolved inside the workspace jail.
+
+## Runtime endpoints
+
+- `GET /health` is a liveness check only; it does not prove database connectivity.
+- `GET /ready` requires operator Bearer authentication and verifies the configured ledger backend and hash chain.
+- `POST /ai/run` invokes the OpenAI Agents SDK through IRIS-owned tools and records a run-evidence hash, then reads that evidence back.
+- Blocking database, file, and feed handlers use synchronous FastAPI path operations so FastAPI can execute them in its external thread pool.
+
 
 ## Tool catalog
 
@@ -76,6 +84,18 @@ The static operator console lives in `web/` and is published through GitHub Page
 | `GET /health` | **HTTP 200** — `{"status":"ok"}` | Historical smoke-test result; recheck after each deploy. |
 | `POST /run` without an Authorization token | **Expected HTTP 401** — `Invalid or missing bearer token` | Route policy is implemented; live request must be tested separately. |
 
+## OpenAI Agents SDK execution
+
+The optional AI execution path uses `openai-agents==0.27.0` with `Agent`, `Runner`, and `RunConfig`. The SDK uses the OpenAI Responses model path by default.
+
+- `OPENAI_API_KEY` and `IRIS_OPENAI_MODEL` must be configured on the server; the endpoint fails closed when either is missing.
+- `POST /ai/run` is protected by the existing operator Bearer authentication.
+- The default tool surface is read-only (`iris_state`). A caller must explicitly set `allow_dispatch=true` to expose the single-dispatch tool for that run.
+- Dispatch still uses `IRIS_ROUTES`, `IRIS_PRIMARY_ROUTE`, and `IRIS_SECONDARY_ROUTE` from the deployment. The model cannot supply route definitions, commands, credentials, or a second dispatch.
+- OpenAI tracing records a trace ID and non-sensitive correlation metadata; `trace_include_sensitive_data=False` prevents prompt/tool content from being included in traces.
+- The final response content is returned to the caller; the ledger stores only its SHA-256 hash and length. The run is reported as evidence-verified only after ledger read-back succeeds. Task execution status remains separate and is not inferred from model completion.
+- IRIS Ledger remains the durable source of truth. No local SQLite session is treated as authoritative memory.
+
 ## AI behavior and data integrity intelligence
 
 The runtime includes a read-only-by-default evidence inspection unit:
@@ -91,7 +111,7 @@ Checks include success claims without execution proof, executed-but-unverified a
 - `GET /news/{scope_id}` reads source-attributed items and verifies the evidence ledger.
 - MCP tools: `iris_news_collect`, `iris_news_read`.
 
-Initial sources: Cloudflare Blog, The Register Data Centre, and arXiv feeds for data networks, distributed systems, and software engineering. Each item stores source, feed URL, title, original URL, publication date, summary, collection time, and a stable deduplication key in the append-only evidence ledger. Collection is invoked explicitly; no unattended schedule is claimed until a scheduler and its credentials are configured.
+Initial sources: Cloudflare Blog, The Register On-Prem, and arXiv feeds for data networks, distributed systems, and software engineering. Each item stores source, feed URL, title, original URL, publication date, summary, collection time, and a stable deduplication key in the append-only evidence ledger. The deployed Supabase autonomous Worker schedules collection every five minutes; the HTTP/MCP collection tools remain available for explicit runs.
 
 ## Intelligence API authentication
 
@@ -99,28 +119,28 @@ All behavior and news endpoints require the existing operator Bearer token. Even
 
 ## Autonomous execution and recovery
 
-The repository includes a durable PostgreSQL-backed queue and a bounded worker:
+The live autonomous Worker is deployed as Supabase Edge Function `iris-autonomous-worker` (active version 3), invoked by the active Cron job `iris-autonomous-worker-every-five-minutes` on `*/5 * * * *`.
 
-- `iris_core_runtime/autonomous.py` schedules recurring `news_collect` and `ledger_verify` jobs.
-- Claims use `FOR UPDATE SKIP LOCKED`; the worker processes a bounded batch and uses a ten-minute lease.
-- A retryable failure transitions to `recovery_pending`; the next claim transitions it to `recovering`.
-- A successful recovery transitions to `succeeded`.
-- Exhausting the configured attempt budget transitions to `recovery_failed`, retaining the error for diagnosis.
-- Expired worker leases transition to `recovery_pending`, not back to an ordinary queued state.
-- Legacy rows with status `failed` are migrated to `recovery_failed`; existing job records are preserved.
-- A news collection with one or more failed feeds returns `recovery_pending`; the worker retries only the failed feed set while preserving already collected evidence.
-- If both dispatch routes exhaust their attempts, the controller records `DISPATCH_RECOVERY_REQUIRED` and returns `recovery_pending`. Automatic dispatch retry is withheld until possible side effects are reconciled.
-- Only built-in allowlisted job types run. Arbitrary shell commands or caller-supplied code are not accepted.
+- The deployed Edge Worker processes allowlisted `news_collect` and `ledger_verify` jobs.
+- Job claims, run records, results, and append-only evidence are stored in Supabase.
+- Recovery uses bounded attempts and worker leases; expired or retryable work is returned to recovery states rather than silently discarded.
+- The live Runtime Gateway is Supabase Edge Function `iris-runtime-gateway` (active version 1). It exposes authenticated health, ledger append/read, and summary write/read operations.
+- Render and Vercel use `IRIS_STORAGE_BACKEND=supabase_http` and the Gateway URL. Both must also have `IRIS_SUPABASE_GATEWAY_TOKEN` configured; without it, the adapter fails closed and never falls back to local files.
+- `iris_core_runtime/autonomous.py` remains an optional PostgreSQL-backed worker implementation in this repository. It is not the currently deployed Supabase Edge Worker.
 
-The scheduled workflow runs every five minutes and can also be started manually. A `recovery_pending` job is a scheduled continuation, not a failed workflow run. A `recovery_failed` job is surfaced as a terminal recovery failure.
+### Deployment environment
 
-### Required one-time secret configuration
+Required for the deployed Runtime:
+- `IRIS_API_TOKEN` — operator API authentication.
+- `IRIS_STORAGE_BACKEND=supabase_http`.
+- `IRIS_SUPABASE_GATEWAY_URL`.
+- `IRIS_SUPABASE_GATEWAY_TOKEN` — manually supplied secret from Supabase Vault.
 
-1. Add GitHub Actions repository secret `IRIS_DATABASE_URL` with the Supabase PostgreSQL connection string (use the project's connection string and password; never commit it).
-2. Add the same connection string to Render service `iris-core-runtime` as environment variable `DATABASE_URL`.
-3. Set Render `IRIS_STORAGE_BACKEND=postgres` so API reads/writes and the autonomous worker use the same durable ledger.
-4. Confirm the GitHub Actions workflow run completes successfully, then verify new entries in `public.iris_evidence_ledger` and job states in `public.iris_autonomous_jobs`.
+Optional OpenAI execution:
+- `OPENAI_API_KEY` — manually supplied secret.
+- `IRIS_OPENAI_MODEL` — explicit model identifier supported by the OpenAI API.
 
-If `IRIS_DATABASE_URL` is absent, the workflow records `RECOVERY_PENDING / NOT_EXECUTED` in its run summary and exits without claiming work was processed or switching to local storage. The missing secret must be configured before queue processing can resume.
+Optional autonomous dispatch:
+- `IRIS_ROUTES`, `IRIS_PRIMARY_ROUTE`, and `IRIS_SECONDARY_ROUTE` — server-owned route definitions. Dispatch remains blocked until both routes are configured.
 
-The scheduled worker is not considered operational until the secret is configured and a scheduled or manual workflow run is observed executing successfully. GitHub scheduled workflows can be delayed; this is periodic best-effort scheduling, not a hard real-time guarantee.
+Never place secret values in source control, deployment manifests, logs, or chat. The current platform-specific presence/absence of these keys is tracked in `docs/PLATFORM-INTEGRATION-CHECKLIST.md`.

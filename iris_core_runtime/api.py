@@ -22,6 +22,7 @@ from .tools import ToolContext, build_catalog, dispatch_config
 from .oauth import OAuthStore, create_oauth_router
 from .behavior import behavior_report, ingest_behavior_event
 from .news import collect_news, read_news
+from .openai_runtime import execute_openai_agent
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -41,6 +42,15 @@ class RunRequest(BaseModel):
     scope_id: str = Field(default="default")
     evidence_id: str = Field(min_length=1)
     payload: dict[str, Any]
+
+
+class OpenAIRunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope_id: str = Field(default="default", min_length=1, max_length=64)
+    evidence_id: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
+    input: str = Field(min_length=1, max_length=20000)
+    allow_dispatch: bool = False
+    max_turns: int = Field(default=8, ge=1, le=12)
 
 
 class CommandRequest(BaseModel):
@@ -90,7 +100,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     tool_context = ToolContext(resolve_scope=lambda scope_id: _resolve_scope_workspace(runtime_workspace, scope_id))
     tool_catalog = build_catalog(tool_context)
 
-    async def require_bearer(authorization: str | None = Header(default=None)) -> None:
+    def require_bearer(authorization: str | None = Header(default=None)) -> None:
         if not oauth_store.verify_bearer(authorization):
             if not os.getenv("IRIS_API_TOKEN"):
                 raise HTTPException(status_code=503, detail="API token is not configured")
@@ -98,7 +108,25 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
 
     @app.get("/health")
     async def health() -> dict[str, str]:
+        """Liveness only; does not imply database or Gateway connectivity."""
         return {"status": "ok"}
+
+    @app.get("/ready", dependencies=[Depends(require_bearer)])
+    def readiness() -> dict[str, Any]:
+        """Authenticated readiness check that verifies the configured durable ledger."""
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, "default")
+        try:
+            ledger = get_ledger(scoped_workspace, "default")
+            verification = ledger.verify()
+            if verification.get("valid") is not True:
+                raise RuntimeGuardError("LEDGER_CHAIN_INVALID")
+            return {
+                "status": "ready",
+                "storage_backend": storage_backend_name(ledger),
+                "ledger": verification,
+            }
+        except RuntimeGuardError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.get("/tools")
     async def list_tools() -> dict[str, Any]:
@@ -110,7 +138,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         }
 
     @app.post("/command", dependencies=[Depends(require_bearer)])
-    async def command(request: CommandRequest) -> dict[str, Any]:
+    def command(request: CommandRequest) -> dict[str, Any]:
         text = request.command.strip()
         normalized = " ".join(text.lower().split())
         if normalized in {"help", "คำสั่ง", "ช่วยเหลือ", "วิธีใช้"}:
@@ -153,7 +181,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=503, detail=f"Dispatch unavailable: {exc}") from exc
 
     @app.post("/run", dependencies=[Depends(require_bearer)])
-    async def run(request: RunRequest) -> dict[str, Any]:
+    def run(request: RunRequest) -> dict[str, Any]:
         """Compatibility endpoint. Execution routes are deployment-owned, never request-owned."""
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
         try:
@@ -170,8 +198,25 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         except RuntimeGuardError as exc:
             raise HTTPException(status_code=503, detail=f"Dispatch unavailable: {exc}") from exc
 
+    @app.post("/ai/run", dependencies=[Depends(require_bearer)])
+    async def run_openai(request: OpenAIRunRequest) -> dict[str, Any]:
+        """Run the OpenAI Agents SDK through IRIS-owned tools and persist read-back evidence."""
+        scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
+        try:
+            return await execute_openai_agent(
+                scope_id=request.scope_id,
+                evidence_id=request.evidence_id,
+                user_input=request.input,
+                workspace=scoped_workspace,
+                tool_context=tool_context,
+                allow_dispatch=request.allow_dispatch,
+                max_turns=request.max_turns,
+            )
+        except RuntimeGuardError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     @app.get("/state/{scope_id}", dependencies=[Depends(require_bearer)])
-    async def get_state(scope_id: str, limit: int = 20) -> dict[str, Any]:
+    def get_state(scope_id: str, limit: int = 20) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             ledger = get_ledger(scoped_workspace, scope_id)
@@ -191,7 +236,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         }
 
     @app.post("/summary/{scope_id}", dependencies=[Depends(require_bearer)])
-    async def save_summary(scope_id: str, request: SummaryRequest) -> dict[str, Any]:
+    def save_summary(scope_id: str, request: SummaryRequest) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             store = get_summary_store(scoped_workspace)
@@ -201,7 +246,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/summary/{scope_id}", dependencies=[Depends(require_bearer)])
-    async def list_summaries(scope_id: str, limit: int = 20) -> dict[str, Any]:
+    def list_summaries(scope_id: str, limit: int = 20) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             store = get_summary_store(scoped_workspace)
@@ -211,7 +256,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/behavior/{scope_id}/events", dependencies=[Depends(require_bearer)])
-    async def record_behavior_event(scope_id: str, request: BehaviorEventRequest) -> dict[str, Any]:
+    def record_behavior_event(scope_id: str, request: BehaviorEventRequest) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return ingest_behavior_event(scoped_workspace, scope_id, request.event)
@@ -219,7 +264,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/behavior/{scope_id}/report", dependencies=[Depends(require_bearer)])
-    async def get_behavior_report(scope_id: str, limit: int = 100) -> dict[str, Any]:
+    def get_behavior_report(scope_id: str, limit: int = 100) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return behavior_report(scoped_workspace, scope_id, limit)
@@ -227,7 +272,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.post("/news/{scope_id}/collect", dependencies=[Depends(require_bearer)])
-    async def collect_news_route(scope_id: str, request: NewsCollectRequest) -> dict[str, Any]:
+    def collect_news_route(scope_id: str, request: NewsCollectRequest) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return collect_news(scoped_workspace, scope_id, request.max_items_per_feed)
@@ -235,7 +280,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/news/{scope_id}", dependencies=[Depends(require_bearer)])
-    async def get_news_route(scope_id: str, limit: int = 50) -> dict[str, Any]:
+    def get_news_route(scope_id: str, limit: int = 50) -> dict[str, Any]:
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             return read_news(scoped_workspace, scope_id, limit)
@@ -243,7 +288,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/mcp")
-    async def mcp_get(request_obj: Request):
+    def mcp_get(request_obj: Request):
         from fastapi.responses import JSONResponse
         if not oauth_store.verify_bearer(request_obj.headers.get("authorization")):
             proto = request_obj.headers.get("x-forwarded-proto") or request_obj.url.scheme
@@ -253,7 +298,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         return JSONResponse({"status": "ok", "transport": "streamable-http"}, status_code=200)
 
     @app.post("/mcp")
-    async def mcp_endpoint(request_obj: Request, request: dict[str, Any]):
+    def mcp_endpoint(request_obj: Request, request: dict[str, Any]):
         from fastapi.responses import JSONResponse, Response
         if not oauth_store.verify_bearer(request_obj.headers.get("authorization")):
             proto = request_obj.headers.get("x-forwarded-proto") or request_obj.url.scheme

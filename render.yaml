@@ -15,3 +15,7 @@ services:
         value: https://jxpqkaevlqhddovpvjib.supabase.co/functions/v1/iris-runtime-gateway
       - key: IRIS_SUPABASE_GATEWAY_TOKEN
         sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: IRIS_OPENAI_MODEL
+        sync: false

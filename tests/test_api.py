@@ -234,3 +234,60 @@ def test_command_accepts_oauth_access_token(monkeypatch, tmp_path):
     )
     assert response.status_code == 200, response.text
     assert response.json()["mode"] == "help"
+
+
+
+def test_ready_requires_auth_and_verifies_file_ledger(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    assert client.get("/ready").status_code == 401
+    response = client.get("/ready", headers={"Authorization": "Bearer test-secret"})
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "ready"
+    assert response.json()["storage_backend"] == "file"
+    assert response.json()["ledger"]["valid"] is True
+
+
+def test_ready_fails_closed_without_supabase_gateway_token(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "supabase_http")
+    monkeypatch.setenv("IRIS_SUPABASE_GATEWAY_URL", "https://example.supabase.co/functions/v1/iris-runtime-gateway")
+    monkeypatch.delenv("IRIS_SUPABASE_GATEWAY_TOKEN", raising=False)
+    client = TestClient(create_app(tmp_path))
+    response = client.get("/ready", headers={"Authorization": "Bearer test-secret"})
+    assert response.status_code == 503
+    assert "SUPABASE_HTTP_GATEWAY_CONFIG_REQUIRED" in response.text
+
+
+def test_openai_endpoint_fails_closed_without_api_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("IRIS_OPENAI_MODEL", raising=False)
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/ai/run",
+        headers={"Authorization": "Bearer test-secret"},
+        json={"scope_id": "default", "evidence_id": "openai-test-001", "input": "Inspect current state."},
+    )
+    assert response.status_code == 503
+    assert "OPENAI_API_KEY_REQUIRED" in response.text
+
+
+def test_read_state_reports_supabase_http_backend(monkeypatch, tmp_path):
+    from iris_core_runtime.tools import ToolContext, read_state
+
+    class FakeLedger:
+        backend = "supabase_http"
+
+        def verify(self):
+            return {"valid": True, "entries": 1}
+
+        def read_recent(self, limit):
+            return [{"payload": {"evidence_id": "fake-1"}}]
+
+    monkeypatch.setattr("iris_core_runtime.tools.get_ledger", lambda *args: FakeLedger())
+    result = read_state(ToolContext(resolve_scope=lambda _scope: tmp_path), {})
+    assert result["storage_backend"] == "supabase_http"
+    assert result["ledger"]["valid"] is True

@@ -1,0 +1,124 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const admin = createClient(
+  Deno.env.get("SUPABASE_URL")!,
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  { auth: { persistSession: false, autoRefreshToken: false } },
+);
+const GENESIS = "0".repeat(64);
+
+function stable(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stable).join(",") + "]";
+  const obj = value as Record<string, unknown>;
+  return "{" + Object.keys(obj).sort().map((key) => JSON.stringify(key) + ":" + stable(obj[key])).join(",") + "}";
+}
+async function sha256(value: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function json(data: unknown, status = 200) {
+  return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+}
+async function verifyLedger(scope: string) {
+  const rows: Record<string, any>[] = [];
+  for (let start = 0; ; start += 1000) {
+    const { data, error } = await admin.from("iris_evidence_ledger")
+      .select("id,ts,event_type,prev_hash,entry_hash,payload")
+      .eq("scope_id", scope).order("id", { ascending: true }).range(start, start + 999);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+    if (rows.length >= 10000) throw new Error("LEDGER_VERIFY_LIMIT_EXCEEDED");
+  }
+  let previous = GENESIS;
+  const seen = new Set<string>();
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    const core = { ts: row.ts, event_type: row.event_type, prev_hash: row.prev_hash, payload: row.payload };
+    if (row.prev_hash !== previous || await sha256(stable(core)) !== row.entry_hash) {
+      throw new Error("LEDGER_CHAIN_INVALID_ROW_" + (index + 1));
+    }
+    const evidenceId = row.payload?.evidence_id;
+    if (typeof evidenceId === "string") {
+      if (seen.has(evidenceId)) throw new Error("LEDGER_DUPLICATE_EVIDENCE_ID:" + evidenceId);
+      seen.add(evidenceId);
+    }
+    previous = String(row.entry_hash);
+  }
+  return { valid: true, entries: rows.length, head: previous, rows };
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method !== "GET" && req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const token = req.headers.get("x-iris-runtime-token") ?? "";
+  if (!token) return json({ error: "runtime_auth_required" }, 401);
+  const { data: authorized, error: authError } = await admin.rpc("iris_validate_runtime_token", { p_token: token });
+  if (authError || authorized !== true) return json({ error: "runtime_auth_failed" }, 403);
+
+  const url = new URL(req.url);
+  const parts = url.pathname.split("/").filter(Boolean);
+  const gatewayIndex = parts.lastIndexOf("iris-runtime-gateway");
+  const resource = parts[gatewayIndex + 1] ?? "";
+  const scope = decodeURIComponent(parts[gatewayIndex + 2] ?? "");
+  if (!scope || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(scope) || scope.includes("..")) {
+    return json({ error: "invalid_scope" }, 400);
+  }
+
+  try {
+    if (resource === "health" && req.method === "GET") {
+      const { error } = await admin.from("iris_evidence_ledger").select("id", { head: true, count: "exact" }).limit(1);
+      if (error) throw error;
+      return json({ status: "ok", database: "connected", service: "iris-runtime-gateway" });
+    }
+
+    if (resource === "ledger" && req.method === "POST") {
+      const body = await req.json();
+      if (typeof body.event_type !== "string" || !body.event_type || !body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) {
+        return json({ error: "event_type_and_object_payload_required" }, 400);
+      }
+      const { data, error } = await admin.rpc("iris_append_evidence", {
+        p_scope_id: scope, p_event_type: body.event_type, p_payload: body.payload,
+      });
+      if (error) throw error;
+      return json(data);
+    }
+
+    if (resource === "ledger" && req.method === "GET") {
+      const verification = await verifyLedger(scope);
+      const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 20) || 20, 100));
+      return json({
+        scope_id: scope,
+        verification: { valid: true, entries: verification.entries, head: verification.head },
+        entries: verification.rows.slice(-limit),
+      });
+    }
+
+    if (resource === "summary" && req.method === "POST") {
+      const body = await req.json();
+      if (typeof body.window_id !== "string" || !body.window_id || typeof body.summary_text !== "string" || !body.summary_text) {
+        return json({ error: "window_id_and_summary_text_required" }, 400);
+      }
+      const { data, error } = await admin.from("iris_window_summaries").upsert({
+        scope_id: scope, window_id: body.window_id, summary_text: body.summary_text,
+        artifact_refs: Array.isArray(body.artifact_refs) ? body.artifact_refs : [],
+      }, { onConflict: "scope_id,window_id" }).select("scope_id,window_id,summary_text,artifact_refs,created_at").single();
+      if (error) throw error;
+      return json(data);
+    }
+
+    if (resource === "summary" && req.method === "GET") {
+      const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 20) || 20, 100));
+      const { data, error } = await admin.from("iris_window_summaries")
+        .select("scope_id,window_id,summary_text,artifact_refs,created_at")
+        .eq("scope_id", scope).order("id", { ascending: false }).limit(limit);
+      if (error) throw error;
+      return json({ scope_id: scope, summaries: (data ?? []).reverse() });
+    }
+
+    return json({ error: "not_found" }, 404);
+  } catch (error) {
+    return json({ error: String(error).slice(0, 1200) }, 500);
+  }
+});

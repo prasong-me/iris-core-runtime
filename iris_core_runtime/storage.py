@@ -221,30 +221,56 @@ class PostgresSummaryStore:
 
 def resolve_storage_mode() -> str:
     mode = os.getenv("IRIS_STORAGE_BACKEND", "auto").strip().lower()
-    if mode not in {"auto", "file", "postgres"}:
+    if mode not in {"auto", "file", "postgres", "supabase_http"}:
         raise RuntimeGuardError(f"INVALID_STORAGE_BACKEND: {mode}")
     return mode
 
 
-def get_ledger(scoped_workspace: Path, scope_id: str) -> EvidenceLedger | PostgresEvidenceLedger:
+def storage_backend_name(store: Any) -> str:
+    if getattr(store, "backend", None):
+        return str(store.backend)
+    return "postgres" if isinstance(store, (PostgresEvidenceLedger, PostgresSummaryStore)) else "file"
+
+
+def _http_stores():
+    from .supabase_http import SupabaseHttpClient, SupabaseHttpEvidenceLedger, SupabaseHttpSummaryStore
+    client = SupabaseHttpClient()
+    return client, SupabaseHttpEvidenceLedger, SupabaseHttpSummaryStore
+
+
+def get_ledger(scoped_workspace: Path, scope_id: str):
     mode = resolve_storage_mode()
     db_url = os.getenv("DATABASE_URL", "").strip()
+    if mode == "supabase_http":
+        client, ledger_type, _ = _http_stores()
+        return ledger_type(scope_id, client)
     if mode == "postgres":
         if not db_url:
             raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         return PostgresEvidenceLedger(db_url, scope_id)
-    if mode == "auto" and db_url:
-        return PostgresEvidenceLedger(db_url, scope_id)
+    if mode == "auto":
+        if os.getenv("IRIS_SUPABASE_GATEWAY_URL") and os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN"):
+            client, ledger_type, _ = _http_stores()
+            return ledger_type(scope_id, client)
+        if db_url:
+            return PostgresEvidenceLedger(db_url, scope_id)
     return EvidenceLedger(scoped_workspace)
 
 
-def get_summary_store(scoped_workspace: Path) -> FileSummaryStore | PostgresSummaryStore:
+def get_summary_store(scoped_workspace: Path):
     mode = resolve_storage_mode()
     db_url = os.getenv("DATABASE_URL", "").strip()
+    if mode == "supabase_http":
+        client, _, summary_type = _http_stores()
+        return summary_type(client)
     if mode == "postgres":
         if not db_url:
             raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         return PostgresSummaryStore(db_url)
-    if mode == "auto" and db_url:
-        return PostgresSummaryStore(db_url)
+    if mode == "auto":
+        if os.getenv("IRIS_SUPABASE_GATEWAY_URL") and os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN"):
+            client, _, summary_type = _http_stores()
+            return summary_type(client)
+        if db_url:
+            return PostgresSummaryStore(db_url)
     return FileSummaryStore(scoped_workspace)

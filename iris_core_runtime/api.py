@@ -17,7 +17,7 @@ from .controller import RuntimeConfig, RuntimeController
 from .errors import PathJailViolation, RuntimeGuardError
 from .routes import RouteSpec
 from .security import jailed_path
-from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
+from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store, storage_backend_name
 from .tools import ToolContext, build_catalog, dispatch_config
 from .oauth import OAuthStore, create_oauth_router
 from .behavior import behavior_report, ingest_behavior_event
@@ -135,7 +135,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             return {
                 "mode": "evidence",
                 "scope_id": request.scope_id,
-                "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
+                "storage_backend": storage_backend_name(ledger),
                 "ledger": verification,
                 "entries": entries,
                 "latest": entries[-1] if entries else None,
@@ -164,7 +164,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             result = controller.dispatch(request.evidence_id, request.payload)
             return {
                 "scope_id": request.scope_id,
-                "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
+                "storage_backend": storage_backend_name(ledger),
                 **result,
             }
         except RuntimeGuardError as exc:
@@ -178,7 +178,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             verification = ledger.verify()
             entries = ledger.read_recent(limit)
             exists = verification["entries"] > 0
-            backend = "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file"
+            backend = storage_backend_name(ledger)
         except RuntimeGuardError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         return {

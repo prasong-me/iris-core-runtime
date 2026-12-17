@@ -1,19 +1,13 @@
-name: IRIS Autonomous Worker
+name: IRIS Runtime Verification (manual)
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: iris-autonomous-worker
-  cancel-in-progress: false
-
 jobs:
-  process:
+  verify:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -27,22 +21,12 @@ jobs:
         run: pip install -r requirements.txt
       - name: Run test suite
         run: pytest -q tests
-      - name: Run bounded autonomous queue worker
-        env:
-          DATABASE_URL: ${{ secrets.IRIS_DATABASE_URL }}
-          IRIS_STORAGE_BACKEND: postgres
-          IRIS_AUTONOMOUS_SCOPE: default
+      - name: Record worker execution boundary
         run: |
-          if [ -z "$DATABASE_URL" ]; then
-            echo "::warning::RECOVERY_PENDING — autonomous worker was not executed because IRIS_DATABASE_URL is not configured."
-            {
-              printf '%s\n' "## RECOVERY_PENDING"
-              printf '%s\n' ""
-              printf '%s\n' "- **Execution:** NOT_EXECUTED"
-              printf '%s\n' "- **Cause:** GitHub Actions secret IRIS_DATABASE_URL is not configured."
-              printf '%s\n' "- **Recovery action:** Add the Supabase PostgreSQL connection string as the IRIS_DATABASE_URL repository secret."
-              printf '%s\n' "- **Safety:** No local or fallback storage is substituted; no task is falsely marked as processed."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          python -m iris_core_runtime.autonomous
+          {
+            printf '%s\n' "## Supabase Cron owns autonomous queue execution"
+            printf '%s\n' ""
+            printf '%s\n' "- This workflow verifies repository tests only."
+            printf '%s\n' "- Queue scheduling and execution are handled by Supabase Cron and the iris-autonomous-worker Edge Function."
+            printf '%s\n' "- No DATABASE_URL secret is required by this verification workflow."
+          } >> "$GITHUB_STEP_SUMMARY"

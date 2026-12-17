@@ -269,3 +269,85 @@ Selected consolidation boundaries:
 - 2026-12-17: Inspected 36 private plugin manifests and source inventories for the active engineering plugin, connector, modular root, FSUA fabric, and overlapping backend variants.
 - 2026-12-17: Inspected IRIS Board FastAPI source; identified unauthenticated write/chat routes, wildcard CORS default, and ephemeral SQLite persistence risk.
 - 2026-12-17: Identified current Supabase legacy schema access boundary: 23 RLS-disabled tables have no schema usage/select grants to anon/authenticated/service_role and currently contain zero live rows.
+
+
+## 11. Post-merge verification — 2026-12-17 14:05 UTC
+
+This section supersedes the proposed-branch status in section 10. Historical counts and prior states remain as dated evidence.
+
+### OpenAI + FastAPI Runtime change
+
+- PR [#15](https://github.com/prasong-me/iris-core-runtime/pull/15) merged successfully.
+- Merge commit: `c3214a7613e0f871b09ae4ee40292099815e28da`.
+- GitHub Runtime CI run 195: SUCCESS.
+- GitHub Intelligence Tests run 54: SUCCESS.
+- Vercel Production deployment `dpl_9M7NYypjsjFFPJX7ST6dMd6iMsot`: READY on merge commit `c3214a`.
+- The OpenAI Agents SDK adapter is now present on `main`; this verifies code integration and build, not a live OpenAI model call.
+- The adapter requires `OPENAI_API_KEY` and `IRIS_OPENAI_MODEL`; neither is present in Render or Vercel production.
+- Two OpenAI Platform accounts are connected; no API key was created because the target account has not been selected.
+
+### Latest autonomous Worker / Gateway read-back
+
+- Supabase Cron remains ACTIVE on `*/5 * * * *`.
+- Latest read-back: **90/90 jobs succeeded; 49/49 runs succeeded; 150/150 evidence IDs are unique**.
+- Latest Worker run: `54f5fab5-9c70-4507-b9b8-4d960132b7d9`, succeeded at 14:05 UTC, processed 2 jobs.
+- `news_collect`: 5 feeds read, 0 new items, 0 feed errors.
+- `ledger_verify`: hash chain valid at 147 entries before the Worker result append.
+- Authenticated Gateway read-back: HTTP 200, `verification.valid=true`, **148 entries** in `default` scope, head `30ba4ecee80ec467d036036c92af8ee25246703ebb8b660c30e0156fb6a04739`.
+- Global ledger count is 150 because the other scope contains 2 entries.
+
+### Production deployment boundary
+
+- Vercel production is now READY on `c3214a`.
+- Render service `srv-dcerqtetlv9c73bg6ik0` still reports auto-deploy enabled, but the latest observed LIVE deployment remains `dep-dchu84s0916s73ej0cq0` on `11a65d7`. No deployment for `c3214a` was observed after merge; Render deployment is therefore BLOCKED/PENDING, not VERIFIED.
+- Render environment keys observed: `IRIS_API_TOKEN`, `IRIS_STORAGE_BACKEND`, `IRIS_SUPABASE_GATEWAY_URL`. Missing: `IRIS_SUPABASE_GATEWAY_TOKEN`, `OPENAI_API_KEY`, `IRIS_OPENAI_MODEL`, `IRIS_ROUTES`, `IRIS_PRIMARY_ROUTE`, `IRIS_SECONDARY_ROUTE`.
+- Vercel Production keys observed: `IRIS_OAUTH_SECRET`, `IRIS_STORAGE_BACKEND`, `IRIS_SUPABASE_GATEWAY_URL`. Missing: `IRIS_SUPABASE_GATEWAY_TOKEN`, `OPENAI_API_KEY`, `IRIS_OPENAI_MODEL`, `IRIS_ROUTES`, `IRIS_PRIMARY_ROUTE`, `IRIS_SECONDARY_ROUTE`.
+- Therefore Vercel code deployment is VERIFIED, but Vercel Runtime → Gateway → DB and OpenAI execution remain BLOCKED. Render is still running the previous commit.
+- Do not copy Vault or OpenAI key values into chat, logs, or source control.
+
+### Replit and AppDeploy
+
+- Replit `IRIS Multi-Agent Control Center`: published successfully at https://iris-multi-agent-control-center--prasong5843.replit.app.
+- Replit `IRIS Multi-Agent Control Center (1)`: no published deployment found.
+- Replit Agent returned no reply on the latest read-only inspection attempt for either app. Repository and database bindings remain UNKNOWN.
+- AppDeploy `IRIS 50-Window Workbench`: READY; latest QA snapshot showed no frontend or network errors, but source repository and durable DB binding remain UNKNOWN.
+- AppDeploy `Project Control API`: READY, but backend errors include 401/invalid integration key and 404 responses; integration remains BLOCKED.
+
+### ChatGPT / plugin / workspace inventory
+
+- Plugin Creator lists 36 private user-owned plugins. Several are versioned duplicates: `iris-runtime`, `iris-modular-backend`, `iris-controller`, `iris-step1`, and `nexus-project-control`.
+- Plugin Management search returned 6 installed plugins among 19 matching results (`OpenAI Developers`, `GitHub`, `Figma`, `Neon`, `Notion`, `Data`). This is a search result, not a complete account-wide installed-plugin inventory.
+- The current ChatGPT tool surface exposes 64 namespaces; this is not equivalent to 64 installed plugins.
+- Notion search for `IRIS` returned 0 pages. Dropbox contains historical IRIS source captures, architecture notes, and patch bundles.
+- Exact term `Red-Olly` has no prior definition, repository, runtime, or execution evidence in the retrieved history. It remains UNKNOWN and has not been treated as a separate executable system.
+
+### Final consolidation decision
+
+- Selected option remains **Option 2: independent domain repositories with a shared Root registry/contract index and a narrow evidence/continuity boundary**.
+- `iris-core-runtime` remains the deployed Python Core Runtime peer.
+- `iris-modular-root` remains the logical registry/contract source; its module-owned API/runtime/storage boundaries are preserved.
+- `Portable-Memory-Ledger` remains the knowledge source; do not create a fictitious API or point Vercel at a missing `apps/api`.
+- `iris-board` remains an operator UI candidate only until its unauthenticated write/chat routes, wildcard CORS, request-role validation, and persistent storage are fixed.
+- `LoopController`, `-Configuration-`, and `Network-Configuration` remain separate peer products.
+- Private plugins and historical Dropbox patches are preserved; no duplicate plugin or repository was deleted.
+
+### Remaining blocking checklist
+
+- [ ] Configure Gateway token directly in Render and confirm the Runtime can write/read back through Supabase.
+- [ ] Confirm Render deploys merge commit `c3214a` (or a later checklist commit) and run `/ready` with operator authentication.
+- [ ] Configure Gateway token in Vercel Production and run authenticated `/ready` plus evidence write/read-back.
+- [ ] Select the intended OpenAI Platform account, create the key through the secure setup flow, and configure `OPENAI_API_KEY` + `IRIS_OPENAI_MODEL` on the intended runtime.
+- [ ] Run one authenticated `POST /ai/run` on Vercel and Render; verify the model trace correlation and IRIS ledger read-back.
+- [ ] Configure server-owned route definitions before enabling `allow_dispatch=true`.
+- [ ] Reconcile Step 2/3/4 Dropbox modules against the current Root registry before porting; do not copy the older API patch because it accepts caller-supplied routes and is incompatible with current security contracts.
+- [ ] Resolve Replit repository/database bindings and AppDeploy Project Control API integration errors.
+- [ ] Reconcile private plugin ownership/releases without deleting source history.
+- [ ] Define the exact meaning and source binding of `Red-Olly` before treating it as a runtime or worker.
+
+### Process log — post-merge
+
+- 2026-12-17 14:02 UTC: Merged PR #15; merge commit `c3214a7613e0f871b09ae4ee40292099815e28da`.
+- 2026-12-17: GitHub Runtime CI 195 and Intelligence Tests 54 completed SUCCESS.
+- 2026-12-17: Vercel production deployment `dpl_9M7NYypjsjFFPJX7ST6dMd6iMsot` reached READY on `c3214a`.
+- 2026-12-17 14:05 UTC: Worker run `54f5fab5-9c70-4507-b9b8-4d960132b7d9` succeeded and Gateway read-back verified the 148-entry default ledger.
+- 2026-12-17: Render auto-deploy remains enabled but no new deployment for `c3214a` was observed; latest LIVE deployment remains `11a65d7`.

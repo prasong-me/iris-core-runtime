@@ -37,7 +37,7 @@ begin
   set result=coalesce(p_result,'{}'::jsonb),duration_ms=greatest(0,coalesce(p_duration_ms,0)),
       locked_by=null,locked_at=null,
       last_error=case when p_error is not null then left(p_error,2000)
-        when p_result->>'status'='recovery_pending' then left(coalesce(p_result->'errors'::text,'RECOVERY_REQUIRED'),2000)
+        when p_result->>'status'='recovery_pending' then 'RECOVERY_REQUIRED'
         else null end,
       status=case
         when p_error is null and coalesce(p_result->>'status','')<>'recovery_pending' then 'succeeded'

@@ -4,3 +4,4 @@ pydantic
 psycopg[binary]
 pytest
 httpx
+openai-agents==0.27.0

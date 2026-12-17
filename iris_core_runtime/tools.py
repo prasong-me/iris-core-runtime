@@ -18,7 +18,7 @@ from .behavior import behavior_report, ingest_behavior_event
 from .news import collect_news, read_news
 from .errors import RuntimeGuardError
 from .routes import RouteSpec
-from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store
+from .storage import get_ledger, get_summary_store, storage_backend_name
 
 SERVICE_NAME = "iris-core-runtime"
 
@@ -119,7 +119,7 @@ def read_state(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     entries = ledger.read_recent(limit)
     return {
         "scope_id": scope_id,
-        "storage_backend": "postgres" if isinstance(ledger, PostgresEvidenceLedger) else "file",
+        "storage_backend": storage_backend_name(ledger),
         "exists": verification["entries"] > 0,
         "ledger": verification,
         "entries": entries,

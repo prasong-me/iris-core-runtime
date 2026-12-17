@@ -53,7 +53,15 @@ Additional repository observations:
 - This is an intentional fail-closed state: DB-backed runtime operations must fail visibly until the token is configured. Do not mark Render-to-Supabase VERIFIED yet.
 - Connector transfer of the Vault credential was blocked by the platform safety gate. Do not attempt to bypass that gate or expose the secret in logs/chat. The owner must enter the Vault value directly in Render Dashboard as `IRIS_SUPABASE_GATEWAY_TOKEN`.
 
-## 5. CONFIGURATION CHANGE IN FLIGHT
+## 5. Vercel Runtime storage configuration
+
+- Vercel project `iris-core-runtime` now has production environment keys `IRIS_STORAGE_BACKEND=supabase_http` and `IRIS_SUPABASE_GATEWAY_URL`.
+- Environment key audit confirms `IRIS_SUPABASE_GATEWAY_TOKEN` is MISSING. The encrypted `IRIS_OAUTH_SECRET` remains configured; its value was not read.
+- A new production deployment `dpl_HwDoFA68Kf4aKpet6i2h8ZgMPf6o` reached READY on commit `4576b45a2bcc34ea30e2b659a599d921e2afdab6` using the updated production environment.
+- As on Render, explicit `supabase_http` prevents silent file fallback; protected storage operations cannot pass the Gateway authentication step until the token is entered in Vercel's production environment.
+- The same Vault credential must be added as `IRIS_SUPABASE_GATEWAY_TOKEN` in Vercel if this deployment is expected to write to the shared database.
+
+## 6. CONFIGURATION CHANGE IN FLIGHT
 
 Commit `6140218af1b6d5424fd5ca4ef73c2509dc24e68d` updates `render.yaml` to declare:
 - `IRIS_STORAGE_BACKEND=supabase_http`
@@ -66,7 +74,7 @@ Read-back after the change:
 - Checklist commit `0aceca9` Vercel production deployment reached READY; GitHub Intelligence Tests run 49 completed SUCCESS.
 - Render's latest deployment list still shows `c547588` as LIVE; no Render deployment for `6140218` or `0aceca9` was observed. Render's service setting reports auto-deploy enabled, but the latest Git commits are not yet proven deployed there.
 
-## 6. Five consolidation approaches
+## 7. Five consolidation approaches
 
 1. **Single monorepo:** move Portable Memory Ledger knowledge and handoff documents into a `knowledge/` area in IRIS Core Runtime, implement the knowledge API in the same FastAPI application, and use one CI/deployment path. This is feasible but requires a controlled migration and preserving document provenance/history.
 2. **Separate repositories with one runtime API contract:** keep IRIS Core Runtime as the only executable API/Worker and Portable Memory Ledger as the knowledge/specification source; integrate through versioned schemas and ingestion jobs. This is the lowest-risk current architecture.
@@ -76,7 +84,7 @@ Read-back after the change:
 
 **Selected current approach: option 2.** Keep the runtime executable boundary in `iris-core-runtime`; keep Portable Memory Ledger as a separately versioned knowledge/evidence source; connect them through a versioned ingestion/API contract. Consolidate the two Vercel runtime/knowledge deployment responsibilities into the single Runtime service only after knowledge ingestion and read-back tests pass. Do not delete or repoint the existing Knowledge API project before migration evidence exists.
 
-## 7. Execution checklist
+## 8. Execution checklist
 
 ### Database and Worker
 - [x] Supabase project ACTIVE_HEALTHY.
@@ -97,6 +105,7 @@ Read-back after the change:
 - [x] Storage backend changed to explicit `supabase_http` to prevent silent local-file fallback.
 - [x] Fail-closed behavior is enforced by the adapter when the token is absent.
 - [ ] Add `IRIS_SUPABASE_GATEWAY_TOKEN` directly in Render Dashboard from Supabase Vault.
+- [ ] Add the same `IRIS_SUPABASE_GATEWAY_TOKEN` directly in Vercel Runtime production environment from Supabase Vault.
 - [ ] Read back environment key presence (keys only).
 - [ ] Verify Render Runtime Gateway health using the configured token.
 - [ ] Execute one uniquely identified Runtime evidence write through Render.
@@ -110,7 +119,9 @@ Read-back after the change:
 - [x] Vercel Runtime production deployment for `6140218` reached READY.
 - [x] GitHub Intelligence Tests on `0aceca9` completed SUCCESS (run 49).
 - [x] Vercel Runtime production deployment for `0aceca9` reached READY.
-- [ ] Verify Render deployment for `6140218` / `0aceca9` reaches LIVE; latest Render deployment still points to `c547588`.
+- [x] Vercel production deployment for `4576b45` reached READY after the storage environment update.
+- [ ] Verify Render deployment for `6140218` / `0aceca9` / `4576b45` reaches LIVE; latest Render deployment still points to `c547588`.
+- [ ] Add the Vault Gateway token to Vercel production environment; current key audit shows it missing.
 - [ ] Re-check Render `/health` and `/tools` after deploy.
 - [ ] Confirm deployed commit SHA matches across GitHub, Render, and Vercel.
 
@@ -131,7 +142,7 @@ Read-back after the change:
 - [ ] Read it back through Runtime and verify provenance/hash.
 - [ ] Only then decide whether a monorepo migration is justified.
 
-## 8. Process log
+## 9. Process log
 
 - 2026-12-17: Read platform bindings from Render, Vercel, Replit search, GitHub, and Supabase.
 - 2026-12-17: Confirmed Replit Agent returned no reply on two attempts for each IRIS app; source binding remains UNKNOWN.
@@ -141,3 +152,4 @@ Read-back after the change:
 - 2026-12-17: Added this checklist in commit `0aceca92c86ab99f3ebff1593162730795666cc4`; Vercel READY and Intelligence Tests run 49 SUCCESS; Render deployment for this commit not observed.
 - 2026-12-17: Re-read Supabase counts: 74/74 jobs, 41/41 runs, 133 unique ledger IDs; Gateway read-back HTTP 200 with valid 131-entry `default` chain.
 - 2026-12-17: Appended and read back `platform-audit-20261217T132756Z`; resulting Gateway verification head `b62154c2e04830c9f08583351a948c64afcd509564da3b1fe027ab95f67fa7a5`.
+- 2026-12-17: Added fail-closed storage mode and Gateway URL to Vercel Runtime production; token remains absent; redeployment `dpl_HwDoFA68Kf4aKpet6i2h8ZgMPf6o` reached READY.

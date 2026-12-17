@@ -139,8 +139,10 @@ Deno.serve(async (req: Request) => {
   const scope = "default";
   const workerId = "supabase-edge:" + (Deno.env.get("SB_EXECUTION_ID") ?? crypto.randomUUID());
   const started = Date.now();
+  const { data: leaseRecovery, error: leaseRecoveryError } = await admin.rpc("iris_recover_expired_jobs", { p_lease_minutes: 10 });
+  if (leaseRecoveryError) return Response.json({ error: "lease_recovery_failed", detail: leaseRecoveryError.message }, { status: 500 });
   const { data: run, error: runError } = await admin.from("iris_autonomous_runs")
-    .insert({ worker_id: workerId, scope_id: scope, status: "running", details: { source: "supabase_cron" } })
+    .insert({ worker_id: workerId, scope_id: scope, status: "running", details: { source: "supabase_cron", lease_recovery: leaseRecovery } })
     .select("run_id").single();
   if (runError) return Response.json({ error: "run_record_create_failed", detail: runError.message }, { status: 500 });
 
@@ -201,7 +203,7 @@ Deno.serve(async (req: Request) => {
   const summary = {
     status: hasRecovery ? "recovery_pending" : jobs.length ? "processed" : "idle",
     run_id: run.run_id, worker_id: workerId, scheduled: scheduled.length,
-    processed: jobs.length, jobs, duration_ms: Date.now() - started,
+    lease_recovery: leaseRecovery, processed: jobs.length, jobs, duration_ms: Date.now() - started,
   };
   await admin.from("iris_autonomous_runs").update({
     status: summary.status === "processed" || summary.status === "idle" ? "succeeded" : summary.status,

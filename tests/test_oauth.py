@@ -271,3 +271,29 @@ def test_consent_page_stays_simple_without_passphrase_configured(monkeypatch, tm
     )
     assert page.status_code == 200
     assert 'name="consent"' not in page.text
+
+
+def test_expired_self_describing_access_token_is_rejected(monkeypatch, tmp_path):
+    """S-2: a signed access token must expire even after cold start."""
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    app = create_app(tmp_path)
+    client = TestClient(app)
+    store = app.state.oauth_store
+    expired = store._pack("iris_mcp_", {"exp": int(__import__("time").time()) - 60, "j": "stale"})
+    response = client.get("/mcp", headers={"Authorization": f"Bearer {expired}"})
+    assert response.status_code == 401
+
+
+def test_require_consent_fails_closed_without_secret(monkeypatch, tmp_path):
+    """S-4: strict mode must not run an operator-gated consent screen with no secret."""
+    from iris_core_runtime.errors import RuntimeGuardError
+
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_REQUIRE_CONSENT", "1")
+    monkeypatch.delenv("IRIS_CONSENT_SECRET", raising=False)
+    try:
+        create_app(tmp_path)
+    except RuntimeGuardError as exc:
+        assert "CONSENT_SECRET_REQUIRED_WHEN_ENFORCED" in str(exc)
+    else:
+        raise AssertionError("create_app should fail closed when consent is required but unset")

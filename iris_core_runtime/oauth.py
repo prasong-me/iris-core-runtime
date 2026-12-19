@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 _FALLBACK_KEY: bytes | None = None
 REFRESH_TTL_SECONDS = 30 * 24 * 3600
+ACCESS_TTL_SECONDS = 3600
 
 
 def _fallback_signing_key() -> bytes:
@@ -93,17 +94,18 @@ class OAuthStore:
 
     def issue_token(self, client_id: str, scope: str) -> Dict[str, Any]:
         now = time.time()
-        raw_token = secrets.token_urlsafe(32)
-        sig = hmac.new(self._signing_key(), raw_token.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
-        access_token = f"iris_mcp_{raw_token}.{sig}"
+        access_token = self._pack(
+            "iris_mcp_",
+            {"exp": int(now + ACCESS_TTL_SECONDS), "j": secrets.token_urlsafe(9)},
+        )
         refresh_token = self._pack(
             "iris_ref_",
             {"cid": client_id, "s": scope, "exp": int(now + REFRESH_TTL_SECONDS), "j": secrets.token_urlsafe(9)},
         )
-        self.tokens[access_token] = {"client_id": client_id, "scope": scope, "exp": now + 3600}
+        self.tokens[access_token] = {"client_id": client_id, "scope": scope, "exp": now + ACCESS_TTL_SECONDS}
         self.refresh_tokens[refresh_token] = {"client_id": client_id, "scope": scope, "exp": now + REFRESH_TTL_SECONDS}
         self._prune(now)
-        return {"access_token": access_token, "token_type": "Bearer", "expires_in": 3600, "refresh_token": refresh_token, "scope": scope}
+        return {"access_token": access_token, "token_type": "Bearer", "expires_in": ACCESS_TTL_SECONDS, "refresh_token": refresh_token, "scope": scope}
 
     def consume_refresh(self, refresh_token: str, client_id: Optional[str]) -> Optional[Dict[str, Any]]:
         """Single-use refresh tokens: a replay after rotation fails closed.
@@ -149,10 +151,11 @@ class OAuthStore:
         if rec and rec["exp"] > time.time():
             return True
         if supplied.startswith("iris_mcp_") and "." in supplied:
-            body, _, sig = supplied.partition(".")
-            raw_token = body[len("iris_mcp_"):]
-            expected = hmac.new(self._signing_key(), raw_token.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
-            return hmac.compare_digest(sig, expected)
+            payload = self._unpack("iris_mcp_", supplied)
+            if not payload:
+                return False
+            exp = payload.get("exp")
+            return isinstance(exp, (int, float)) and exp > time.time()
         return False
 
 def _base_url(request: Request) -> str:
@@ -176,6 +179,16 @@ def _consent_secret() -> str:
     runtime; when set, approving a client requires the passphrase.
     """
     return os.getenv("IRIS_CONSENT_SECRET", "")
+
+
+def _require_consent() -> bool:
+    """Opt-in strict mode: refuse to run an operator-gated consent screen without a secret.
+
+    Default False preserves existing deployments (no lockout). Set
+    IRIS_REQUIRE_CONSENT=1 together with IRIS_CONSENT_SECRET to fail closed at
+    startup if the passphrase is missing, and to surface consent_gated in /ready.
+    """
+    return os.getenv("IRIS_REQUIRE_CONSENT", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _registered_client(store: OAuthStore, client_id: str, redirect_uri: str) -> Dict[str, Any]:

@@ -7,7 +7,7 @@ from iris_core_runtime.api import create_app
 from iris_core_runtime.routes import RouteResult, RouteRunner
 from iris_core_runtime.tools import ToolContext, build_catalog, catalog_definitions
 
-EXPECTED_TOOLS = {"iris_ping", "iris_state", "iris_dispatch", "iris_summaries", "iris_summary_save", "iris_behavior_record", "iris_behavior_report", "iris_news_collect", "iris_news_read"}
+EXPECTED_TOOLS = {"iris_ping", "iris_state", "iris_dispatch", "iris_summaries", "iris_summary_save", "iris_behavior_record", "iris_behavior_report", "iris_news_collect", "iris_news_read", "resume_load", "resume_locate", "resume_reconstruct", "resume_continue", "resume_save"}
 
 
 def _catalog_definitions() -> list[dict]:

@@ -19,7 +19,7 @@ from .routes import RouteSpec
 from .security import jailed_path
 from .storage import PostgresEvidenceLedger, get_ledger, get_summary_store, storage_backend_name
 from .tools import ToolContext, build_catalog, dispatch_config
-from .oauth import OAuthStore, create_oauth_router
+from .oauth import OAuthStore, create_oauth_router, _require_consent
 from .behavior import behavior_report, ingest_behavior_event
 from .news import collect_news, read_news
 from .openai_runtime import execute_openai_agent
@@ -93,6 +93,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     )
     default_workspace = "/tmp/iris-runtime" if os.getenv("VERCEL") else ".iris-runtime"
     runtime_workspace = workspace or Path(os.getenv("IRIS_RUNTIME_WORKSPACE", default_workspace))
+    if _require_consent() and not os.getenv("IRIS_CONSENT_SECRET"):
+        raise RuntimeGuardError("CONSENT_SECRET_REQUIRED_WHEN_ENFORCED")
     console_dir = web_dir or (Path(__file__).resolve().parents[1] / "web")
     oauth_store = OAuthStore()
     app.state.oauth_store = oauth_store
@@ -123,6 +125,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             return {
                 "status": "ready",
                 "storage_backend": storage_backend_name(ledger),
+                "consent_gated": bool(os.getenv("IRIS_CONSENT_SECRET")),
                 "ledger": verification,
             }
         except RuntimeGuardError as exc:

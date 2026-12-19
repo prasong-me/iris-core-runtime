@@ -114,7 +114,7 @@ def test_command_help_and_readonly_commands(monkeypatch, tmp_path):
     assert health.json()["status"] == "ok"
     tools = client.post("/command", headers=headers, json={"command": "ดูเครื่องมือ"})
     assert tools.status_code == 200
-    assert len(tools.json()["tools"]) == 9
+    assert len(tools.json()["tools"]) == 14
     evidence = client.post("/command", headers=headers, json={"command": "อ่านหลักฐาน", "scope_id": "default"})
     assert evidence.status_code == 200
     assert evidence.json()["mode"] == "evidence"
@@ -291,3 +291,13 @@ def test_read_state_reports_supabase_http_backend(monkeypatch, tmp_path):
     result = read_state(ToolContext(resolve_scope=lambda _scope: tmp_path), {})
     assert result["storage_backend"] == "supabase_http"
     assert result["ledger"]["valid"] is True
+
+
+def test_ready_reports_consent_gated(tmp_path, monkeypatch):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    monkeypatch.setenv("IRIS_CONSENT_SECRET", "operator-pass")
+    client = TestClient(create_app(tmp_path))
+    response = client.get("/ready", headers={"Authorization": "Bearer test-secret"})
+    assert response.status_code == 200, response.text
+    assert response.json()["consent_gated"] is True

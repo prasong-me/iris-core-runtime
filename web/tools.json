@@ -171,6 +171,135 @@
           }
         }
       }
+    },
+    {
+      "name": "resume_load",
+      "description": "Load the canonical Portable-Memory-Ledger index from GitHub main and return its source SHA and content.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "resume_locate",
+      "description": "Locate topics and source paths in the canonical Resume Memory Index.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "resume_reconstruct",
+      "description": "Reconstruct prior work from the canonical Memory Index, selected source files, and verified IRIS runtime evidence.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8
+          }
+        }
+      }
+    },
+    {
+      "name": "resume_continue",
+      "description": "Reconstruct a task's latest context and optionally dispatch the task through the runtime's configured route when allow_dispatch is true.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8
+          },
+          "allow_dispatch": {
+            "type": "boolean"
+          },
+          "evidence_id": {
+            "type": "string",
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "task"
+        ]
+      }
+    },
+    {
+      "name": "resume_save",
+      "description": "Append a Resume record to the IRIS evidence ledger with hash-chain verification. This runtime write does not commit to GitHub.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope_id": {
+            "type": "string",
+            "description": "Workspace scope id. Defaults to 'default'."
+          },
+          "evidence_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "evidence_status": {
+            "type": "string",
+            "enum": [
+              "OBSERVED",
+              "DECLARED",
+              "UNKNOWN",
+              "BLOCKED"
+            ]
+          },
+          "artifact_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30
+          }
+        },
+        "required": [
+          "evidence_id",
+          "title",
+          "content"
+        ]
+      }
     }
   ]
 }

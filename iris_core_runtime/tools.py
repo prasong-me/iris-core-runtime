@@ -22,6 +22,7 @@ from .storage import get_ledger, get_summary_store, storage_backend_name
 from . import resume as resume_ops
 
 SERVICE_NAME = "iris-core-runtime"
+IRIS_WIDGET_URI = "ui://iris/control-center-v1.html"
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,20 @@ class ToolSpec:
     handler: Callable[[ToolContext, dict[str, Any]], Any]
 
     def public_definition(self) -> dict[str, Any]:
-        return {"name": self.name, "description": self.description, "inputSchema": self.input_schema}
+        result = {"name": self.name, "description": self.description, "inputSchema": self.input_schema}
+        if self.name == "iris_ping":
+            result["_meta"] = {
+                "ui": {"resourceUri": IRIS_WIDGET_URI, "visibility": ["model", "app"]},
+                "openai/widgetDescription": "IRIS Control Center overview. Shows the app/runtime boundary and evidence-first operating rule.",
+            }
+            result["annotations"] = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+        elif self.name in {"iris_state", "iris_summaries"}:
+            result["annotations"] = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
+        elif self.name == "iris_dispatch":
+            result["annotations"] = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True}
+        elif self.name == "iris_summary_save":
+            result["annotations"] = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False}
+        return result
 
 
 def _require_object(arguments: Any) -> dict[str, Any]:

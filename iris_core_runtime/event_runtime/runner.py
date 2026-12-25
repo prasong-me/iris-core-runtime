@@ -4,10 +4,11 @@ import secrets
 from . import registry
 from .contracts import identity, payload, sha, encode
 from .logbook import Logbook
-from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback, provenance, verify_join, knowledge_search, knowledge_read, knowledge_resume
+from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback, provenance, verify_join, knowledge_search, knowledge_read, knowledge_resume, artifact_build, artifact_prepare, artifact_write, artifact_readback, artifact_render, artifact_deliver
 from ..errors import RuntimeGuardError
 
-LOCAL={'iris.intake':intake.run,'iris.verify':verify.run,'iris.record':record.run,'iris.deliver':deliver.run,'iris.loopback':loopback.run,'iris.knowledge.resume':knowledge_resume.run}
+LOCAL={'iris.intake':intake.run,'iris.verify':verify.run,'iris.record':record.run,'iris.deliver':deliver.run,'iris.loopback':loopback.run,'iris.knowledge.resume':knowledge_resume.run,'iris.artifact.build':artifact_build.run,'iris.artifact.prepare':artifact_prepare.run,'iris.artifact.deliver':artifact_deliver.run}
+WORKSPACE={'iris.artifact.write':artifact_write.run,'iris.artifact.readback':artifact_readback.run,'iris.artifact.render':artifact_render.run}
 HOST_TOOLS={'iris.source.read':source_read,'iris.knowledge.search':knowledge_search,'iris.knowledge.read':knowledge_read}
 
 class Runner:
@@ -84,7 +85,7 @@ class Runner:
                     s.update(status='WAITING_HOST',next_action='SUBMIT_HOST_RECEIPT',host_request=req)
                     self._persist(c,s,'HOST_REQUESTED',{'node_id':node.node_id,'request_id':req['request_id'],'input_sha256':req['input_sha256']})
                     break
-                output=payload(verify_join.run_join(s['data']) if node.node_id=='iris.verify' and node.version=='2.0.0' else LOCAL[node.node_id](s['data']))
+                output=payload(verify_join.run_join(s['data']) if node.node_id=='iris.verify' and node.version=='2.0.0' else WORKSPACE[node.node_id](s['data'],self.book.directory) if node.node_id in WORKSPACE else LOCAL[node.node_id](s['data']))
                 self._transition(c,s,node,output)
             except RuntimeGuardError as e:
                 s.update(status='RECOVERY_REQUIRED',error=str(e),next_action='RECONCILE_CHECKPOINT')
@@ -94,6 +95,9 @@ class Runner:
         s['data']=output; s['index']+=1; s['event_type']=node.output_event
         if s['index']==len(registry.flow(s['workflow_id'])):
             s.pop('host_checkpoint',None)
+            if s['workflow_id'] in ('report-artifact.v1','knowledge-artifact.v1'):
+                art=output['artifact']
+                output['manifest']={'job_id':self.job_id,'scope_id':self.scope_id,'payload_id':s['payload_id'],'target_id':art['target_id'],'version_sha256':art['version_sha256'],'shared_logbook_ref':'event-jobs/'+self.job_id+'/LOGBOOK.sqlite3','final_checkpoint_ref':f"{self.job_id}:{s['sequence']+1}",'registered_exit_node':node.node_id,'status':'DELIVERY_READY'}
             s.update(status='COMPLETE',next_action='RETURN_TO_EXISTING_QUEUE',result=output)
         else: s.update(status='READY',next_action='ADVANCE')
         self._persist(c,s,'NODE_COMPLETED',{'node_id':node.node_id,'node_version':node.version,'output_sha256':sha(output),'output_event':node.output_event})

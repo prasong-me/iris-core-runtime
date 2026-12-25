@@ -28,23 +28,33 @@ KNOWLEDGE_NODES=(
     Node('iris.knowledge.read','1.0.0','iris.knowledge.located','iris.knowledge.read','host_tool'),
     Node('iris.knowledge.resume','1.0.0','iris.knowledge.read','iris.source.ready','local'),
 )
+ARTIFACT_NODES=(
+    Node('iris.artifact.build','1.0.0','iris.verify.result','iris.artifact.built','local'),
+    Node('iris.artifact.prepare','1.0.0','iris.artifact.built','iris.artifact.prepared','local'),
+    Node('iris.artifact.write','1.0.0','iris.artifact.prepared','iris.artifact.written','local'),
+    Node('iris.artifact.readback','1.0.0','iris.artifact.written','iris.artifact.readback','local'),
+    Node('iris.artifact.render','1.0.0','iris.artifact.readback','iris.artifact.preview','local'),
+    Node('iris.artifact.deliver','1.0.0','iris.artifact.preview','iris.delivered','local'),
+)
 WORKFLOWS = {'command-analysis.v1': ('iris.intake','iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback'),
              'runtime-state-analysis.v1': tuple(n.node_id for n in NODES if n.node_id!='iris.provenance'),
              'runtime-state-analysis.v2': tuple(n.node_id for n in NODES),
-             'knowledge-source-analysis.v1': ('iris.intake',*(n.node_id for n in KNOWLEDGE_NODES),'iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback')}
+             'knowledge-source-analysis.v1': ('iris.intake',*(n.node_id for n in KNOWLEDGE_NODES),'iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback'),
+             'report-artifact.v1': ('iris.intake','iris.model.analyze','iris.verify',*(n.node_id for n in ARTIFACT_NODES),'iris.loopback'),
+             'knowledge-artifact.v1': ('iris.intake',*(n.node_id for n in KNOWLEDGE_NODES),'iris.model.analyze','iris.verify',*(n.node_id for n in ARTIFACT_NODES),'iris.loopback')}
 JOINS={'runtime-state-analysis.v2':{'join_id':'verification-inputs.v1','required_events':['iris.model.result','iris.provenance.recorded'],'output_event':'iris.verification.inputs'}}
 
 
 def flow(workflow: str):
     if workflow not in WORKFLOWS:
         raise RuntimeGuardError('EVENT_WORKFLOW_NOT_REGISTERED')
-    by_id = {n.node_id:n for n in NODES+KNOWLEDGE_NODES}
+    by_id = {n.node_id:n for n in NODES+KNOWLEDGE_NODES+ARTIFACT_NODES}
     result = []
     prior = 'iris.intake.v1'
     for node_id in WORKFLOWS[workflow]:
         node = by_id[node_id]
         # The plain command path has no source node. Declare the alternate event binding.
-        if node_id == 'iris.model.analyze' and workflow == 'command-analysis.v1':
+        if node_id == 'iris.model.analyze' and workflow in ('command-analysis.v1','report-artifact.v1'):
             node = Node(node.node_id,node.version,'iris.intake.ready',node.output_event,node.mode)
         if workflow in JOINS and node_id=='iris.verify':
             node=Node(node.node_id,'2.0.0',JOINS[workflow]['output_event'],node.output_event,node.mode)
@@ -55,7 +65,7 @@ def flow(workflow: str):
     return tuple(result)
 
 
-_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.provenance':'provenance','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback','iris.knowledge.search':'knowledge_search','iris.knowledge.read':'knowledge_read','iris.knowledge.resume':'knowledge_resume'}
+_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.provenance':'provenance','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback','iris.knowledge.search':'knowledge_search','iris.knowledge.read':'knowledge_read','iris.knowledge.resume':'knowledge_resume',**{n.node_id:'artifact_'+n.node_id.rsplit('.',1)[1] for n in ARTIFACT_NODES}}
 
 
 def subscriptions(workflow,event_type):

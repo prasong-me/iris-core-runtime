@@ -156,8 +156,22 @@ def reconstruct(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     paths = arguments.get("paths", [])
     if not isinstance(paths, list) or len(paths) > 8 or not all(isinstance(p, str) for p in paths):
         raise RuntimeGuardError("RESUME_ARGUMENT_INVALID:paths")
-    commit = _source_commit()
+    sources_only = arguments.get("sources_only", False)
+    pinned = arguments.get("source_commit_sha")
+    if type(sources_only) is not bool or (pinned is not None and (not isinstance(pinned,str) or not _COMMIT.fullmatch(pinned))):
+        raise RuntimeGuardError("RESUME_SOURCE_SELECTION_INVALID")
+    if (pinned is not None and not sources_only) or (sources_only and (not pinned or not paths or len(paths)>2 or len(set(paths))!=len(paths))):
+        raise RuntimeGuardError("RESUME_SOURCE_SELECTION_INVALID")
+    commit = pinned or _source_commit()
     index = _github_file(INDEX_PATH, commit)
+    if sources_only:
+        indexed=set(re.findall(r"knowledge/[A-Za-z0-9._/-]+\.md",index["content"]))
+        if not set(paths)<=indexed:
+            raise RuntimeGuardError("RESUME_SOURCE_NOT_INDEXED")
+        sources=[_github_file(path,commit) for path in paths]
+        return {"operation":"resume.reconstruct","repository":REPOSITORY,"branch":BRANCH,"source_commit_sha":commit,
+                "index_source":{k:v for k,v in index.items() if k!="content"},
+                "sources":[{k:v for k,v in item.items() if k!="content"} | {"content":item["content"][:16000],"content_truncated":len(item["content"])>16000} for item in sources]}
     sources = []
     for path in paths:
         sources.append(_github_file(path, commit))

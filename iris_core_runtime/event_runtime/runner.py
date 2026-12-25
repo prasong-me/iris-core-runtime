@@ -4,10 +4,11 @@ import secrets
 from . import registry
 from .contracts import identity, payload, sha, encode
 from .logbook import Logbook
-from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback, provenance, verify_join
+from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback, provenance, verify_join, knowledge_search, knowledge_read, knowledge_resume
 from ..errors import RuntimeGuardError
 
-LOCAL={'iris.intake':intake.run,'iris.verify':verify.run,'iris.record':record.run,'iris.deliver':deliver.run,'iris.loopback':loopback.run}
+LOCAL={'iris.intake':intake.run,'iris.verify':verify.run,'iris.record':record.run,'iris.deliver':deliver.run,'iris.loopback':loopback.run,'iris.knowledge.resume':knowledge_resume.run}
+HOST_TOOLS={'iris.source.read':source_read,'iris.knowledge.search':knowledge_search,'iris.knowledge.read':knowledge_read}
 
 class Runner:
     def __init__(self, scope_root, scope_id, job_id):
@@ -77,7 +78,7 @@ class Runner:
                 else:
                     node=registry.binding(s['workflow_id'],s['event_type'])
                 if node.mode!='local':
-                    specific=source_read.request(s['data'],self.scope_id) if node.mode=='host_tool' else model_analyze.request(s['data'])
+                    specific=HOST_TOOLS[node.node_id].request(s['data'],self.scope_id) if node.mode=='host_tool' else model_analyze.request(s['data'])
                     req={'request_id':secrets.token_hex(16),'scope_id':self.scope_id,'job_id':self.job_id,'payload_id':s['payload_id'],'node_id':node.node_id,'node_version':node.version,'input_sha256':sha(specific),'request':specific}
                     s['host_checkpoint']={'request_id':req['request_id'],'node_id':node.node_id,'event_type':s['event_type'],'index':s['index'],'data':s['data'],'branch_results':s.get('branch_results')}
                     s.update(status='WAITING_HOST',next_action='SUBMIT_HOST_RECEIPT',host_request=req)
@@ -111,12 +112,12 @@ class Runner:
             s=self.book.get(c); self._check(c,s)
             if s['status']!='RECOVERY_REQUIRED' or checkpoint!=s['event_id']:
                 raise RuntimeGuardError('EVENT_RECOVERY_CHECKPOINT_MISMATCH')
-            if s.get('error') not in ('EVENT_HOST_REPORTED_ERROR','EVENT_MODEL_OUTPUT_INVALID','EVENT_SOURCE_RECEIPT_INVALID'):
+            if s.get('error') not in ('EVENT_HOST_REPORTED_ERROR','EVENT_MODEL_OUTPUT_INVALID','EVENT_SOURCE_RECEIPT_INVALID','EVENT_KNOWLEDGE_SEARCH_RECEIPT_INVALID','EVENT_KNOWLEDGE_READ_RECEIPT_INVALID'):
                 raise RuntimeGuardError('EVENT_RECOVERY_ROUTE_NOT_REGISTERED')
             saved=s.get('host_checkpoint')
             if not saved:raise RuntimeGuardError('EVENT_RECOVERY_HOST_CHECKPOINT_MISSING')
             target=registry.binding(s['workflow_id'],saved['event_type'],saved['node_id'])
-            if target.mode not in ('host_tool','host_model') or target.node_id not in ('iris.source.read','iris.model.analyze'):
+            if target.mode not in ('host_tool','host_model') or target.node_id not in (*HOST_TOOLS,'iris.model.analyze'):
                 raise RuntimeGuardError('EVENT_RECOVERY_ROUTE_NOT_REGISTERED')
             prior_error=s.pop('error');s.pop('result',None);s.pop('host_request',None)
             s.update(status='READY',next_action='ADVANCE',event_type=saved['event_type'],index=saved['index'],data=saved['data'])
@@ -148,7 +149,7 @@ class Runner:
             try:
                 if r['outcome']=='error': raise RuntimeGuardError('EVENT_HOST_REPORTED_ERROR')
                 if node.mode=='host_tool':
-                    output=payload(source_read.result({**s['data'],'scope_id':self.scope_id},output))
+                    output=payload(HOST_TOOLS[node.node_id].result({**s['data'],'scope_id':self.scope_id},output))
                 self._transition(c,s,node,output)
             except RuntimeGuardError as e:
                 s.update(status='RECOVERY_REQUIRED',error=str(e),next_action='RECONCILE_CHECKPOINT')

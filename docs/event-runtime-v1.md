@@ -27,3 +27,12 @@ Native CLI compatibility: `python3 scripts/run.py --describe-workflow command-an
 
 ### Existing Resume and Gateway fixes
 The Resume reader pins one immutable source commit, verifies Git blob identity, performs GET-only requests, classifies rate-limit and permission errors, reuses cache only after 304, and passes the reconstructed context bundle and commit to explicitly authorized dispatch. Gateway config fails closed if only one half is present, and upstream errors do not emit URL/token content. These are new changes on the current baseline, not imported copies of earlier missing patch files.
+
+### Knowledge source analysis (candidate binding)
+
+`knowledge-source-analysis.v1` binds three distinct responsibilities to the existing canonical Resume tools:
+* `iris.knowledge.search` → `resume_locate` (query up to 500 characters).
+* `iris.knowledge.read` → `resume_reconstruct` with exact indexed paths, pinned commit and `sources_only=true`.
+* `iris.knowledge.resume` → local stage-context projection. No unrelated index, ledger or previous conversation is injected into the model.
+
+Path selection is deterministic: only explicit indexed paths on matching lines, maximum two. Empty or ambiguous selection requires recovery input rather than reading every file. The receipt validates the pinned index blob and exact selected paths, and reports truncated source content explicitly. The existing broad reconstruction operation and previously registered workflow definitions remain unchanged. Each node has its own source identity and script hash; model output remains host-attested and format-verified only. These are runtime candidate bindings for search/read/resume, not evidence that the installed ChatGPT Skills invoke them or that production is deployed.

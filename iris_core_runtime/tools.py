@@ -290,7 +290,7 @@ def build_catalog(ctx: ToolContext) -> dict[str, ToolSpec]:
         ToolSpec(
             name="resume_reconstruct",
             description="Reconstruct prior work from the canonical Memory Index, selected source files, and verified IRIS runtime evidence.",
-            input_schema={"type": "object", "properties": {"scope_id": scope_field, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 8}}},
+            input_schema={"type": "object", "properties": {"scope_id": scope_field, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": 8}, "source_commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}, "sources_only": {"type": "boolean"}}},
             handler=resume_ops.reconstruct,
         ),
         ToolSpec(

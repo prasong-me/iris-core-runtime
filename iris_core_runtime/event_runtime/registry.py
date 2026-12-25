@@ -23,16 +23,22 @@ NODES = (
     Node('iris.deliver','1.0.0','iris.record.ready','iris.delivered','local'),
     Node('iris.loopback','1.0.0','iris.delivered','iris.loopback.ready','local'),
 )
+KNOWLEDGE_NODES=(
+    Node('iris.knowledge.search','1.0.0','iris.intake.ready','iris.knowledge.located','host_tool'),
+    Node('iris.knowledge.read','1.0.0','iris.knowledge.located','iris.knowledge.read','host_tool'),
+    Node('iris.knowledge.resume','1.0.0','iris.knowledge.read','iris.source.ready','local'),
+)
 WORKFLOWS = {'command-analysis.v1': ('iris.intake','iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback'),
              'runtime-state-analysis.v1': tuple(n.node_id for n in NODES if n.node_id!='iris.provenance'),
-             'runtime-state-analysis.v2': tuple(n.node_id for n in NODES)}
+             'runtime-state-analysis.v2': tuple(n.node_id for n in NODES),
+             'knowledge-source-analysis.v1': ('iris.intake',*(n.node_id for n in KNOWLEDGE_NODES),'iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback')}
 JOINS={'runtime-state-analysis.v2':{'join_id':'verification-inputs.v1','required_events':['iris.model.result','iris.provenance.recorded'],'output_event':'iris.verification.inputs'}}
 
 
 def flow(workflow: str):
     if workflow not in WORKFLOWS:
         raise RuntimeGuardError('EVENT_WORKFLOW_NOT_REGISTERED')
-    by_id = {n.node_id:n for n in NODES}
+    by_id = {n.node_id:n for n in NODES+KNOWLEDGE_NODES}
     result = []
     prior = 'iris.intake.v1'
     for node_id in WORKFLOWS[workflow]:
@@ -49,7 +55,7 @@ def flow(workflow: str):
     return tuple(result)
 
 
-_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.provenance':'provenance','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback'}
+_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.provenance':'provenance','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback','iris.knowledge.search':'knowledge_search','iris.knowledge.read':'knowledge_read','iris.knowledge.resume':'knowledge_resume'}
 
 
 def subscriptions(workflow,event_type):

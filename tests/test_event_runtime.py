@@ -244,3 +244,12 @@ def test_fanout_recovery_reuses_provenance_branch(tmp_path):
     with sqlite3.connect(runner.book.path) as c:
         events=[json.loads(row[0]) for row in c.execute('SELECT body FROM events ORDER BY seq')]
     assert sum(e['detail'].get('output_event')=='iris.provenance.recorded' for e in events)==1
+
+
+def test_existing_fastapi_serves_event_workspace_assets(tmp_path):
+    client=TestClient(create_app(tmp_path))
+    response=client.get('/event.html');assert response.status_code==200
+    assert 'IRIS Event Workspace' in response.text and 'event.js' in response.text
+    assert client.get('/event.js').status_code==200
+    assert client.get('/event.css').status_code==200
+    assert 'event.html' in client.get('/command.html').text

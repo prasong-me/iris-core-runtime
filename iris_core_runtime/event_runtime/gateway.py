@@ -4,6 +4,7 @@ from .contracts import identity, payload, sha
 from .registry import definition, WORKFLOWS
 from .runner import Runner
 from . import queue_bridge
+from .postgres_logbook import backend
 from ..errors import RuntimeGuardError, DuplicateEvidenceError
 from ..storage import get_ledger, storage_backend_name
 
@@ -14,7 +15,7 @@ def enabled():
 
 def _runner(ctx,args):
     if not enabled(): raise RuntimeGuardError('EVENT_RUNTIME_NOT_ENABLED')
-    if os.getenv('VERCEL') or (os.getenv('RENDER') and os.getenv('IRIS_EVENT_DURABLE_WORKSPACE')!='true'):
+    if os.getenv('VERCEL') or (backend()=='sqlite' and os.getenv('RENDER') and os.getenv('IRIS_EVENT_DURABLE_WORKSPACE')!='true'):
         raise RuntimeGuardError('EVENT_DURABLE_WORKSPACE_REQUIRED')
     scope=identity(args.get('scope_id','default'),'scope_id')
     allowed={s.strip() for s in os.getenv('IRIS_EVENT_ALLOWED_SCOPES','').split(',') if s.strip()}
@@ -80,13 +81,14 @@ def persist(ctx,args):
     if state['status']!='COMPLETE': raise RuntimeGuardError('EVENT_JOB_NOT_DELIVERABLE')
     artifact=state['result']['artifact']
     if artifact.get('delivery_status')=='DELIVERY_READY':
-        from .nodes.artifact_readback import read
-        read(artifact,runner.book.directory)
+        state,_=runner.read_artifact()
     entry_id='event-'+sha({'scope_id':runner.scope_id,'job_id':runner.job_id})
     record={'evidence_id':entry_id,'job_id':runner.job_id,'scope_id':runner.scope_id,'payload_id':state['payload_id'],'checkpoint':state['checkpoint'],'logbook_head':state['ledger']['head'],'artifact_sha256':state['result']['artifact']['artifact_sha256'],'verification':'FORMAT_AND_RECEIPT_ONLY','semantic_verified':False,'next_action':'RETURN_TO_EXISTING_QUEUE'}
     if artifact.get('delivery_status')=='DELIVERY_READY':
         record['artifact_readback']={'target_id':artifact['target_id'],'version_sha256':artifact['version_sha256'],'status':'PERSISTED_READBACK_VERIFIED'}
     ledger=get_ledger(ctx.resolve_scope(runner.scope_id),runner.scope_id)
+    if backend()=='postgres' and storage_backend_name(ledger) not in ('postgres','supabase_http'):
+        raise RuntimeGuardError('EVENT_DURABLE_EVIDENCE_BACKEND_REQUIRED')
     if ledger.verify().get('valid') is not True: raise RuntimeGuardError('EVENT_EXISTING_LEDGER_INVALID')
     try:
         ledger.append('EVENT_JOB_DELIVERED',record)
@@ -101,14 +103,12 @@ def persist(ctx,args):
 
 def preview(ctx,args):
     """Read an actual completed scoped artifact again; never perform a write."""
-    from .nodes.artifact_readback import read
     _verify_args(args,('job_id',),('scope_id',))
     runner=_runner(ctx,args)
-    state=runner.status()
+    state,raw=runner.read_artifact()
     artifact=(state.get('result') or {}).get('artifact',{})
     if state['status']!='COMPLETE' or artifact.get('delivery_status')!='DELIVERY_READY' or artifact.get('preview_receipt',{}).get('status')!='STATIC_PREVIEW_CHECKED':
         raise RuntimeGuardError('EVENT_PREVIEW_NOT_DELIVERABLE')
-    raw=read(artifact,runner.book.directory)
     return {'status':'STATIC_PREVIEW_READBACK','target_id':artifact['target_id'],'version_sha256':artifact['version_sha256'],'html':raw.decode('utf-8'),'visual_verified':False,'publish':False}
 
 

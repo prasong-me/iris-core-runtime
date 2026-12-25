@@ -42,3 +42,31 @@ Path selection is deterministic: only explicit indexed paths on matching lines, 
 Choose `report-artifact.v1` or `knowledge-artifact.v1` explicitly. The latter retains the bounded, pinned knowledge source stages. After model receipt and format verification, separate Build, Record Prepare, Write, Readback, Static Preview Check and Deliver nodes create a single escaped HTML report under the same job directory. This build is deliberately a report artifact, not an arbitrary code executor, repository editor or deployment tool. Record preparation is not persistence. The writer creates a content-addressed target, refuses to overwrite, and returns a write-attempt receipt. A different readback node independently opens the recorded target and verifies version, size and bytes before delivery. Missing, changed or mismatched readback keeps the job in recovery; no fabricated success. Delivery includes original job/scope/payload IDs, actual final checkpoint and shared Logbook reference.
 
 The authenticated `iris_event_preview` tool only retrieves the exact completed report after another readback. The Event Workspace renders it in a sandboxed iframe; static preview checking is not independent visual verification. No publishing route is registered or enabled; semantic and production acceptance remain unverified. No user-specified arbitrary paths, scripts, remote service calls, additional logbooks or secret fields are accepted.
+
+### Optional PostgreSQL continuity candidate (not activated)
+
+The existing PostgreSQL backend can be used for the same authoritative job Logbook by setting `IRIS_EVENT_LOGBOOK_BACKEND=postgres` after explicit deployment approval. The default remains SQLite; the hosted SQLite gate still requires a verified durable workspace. This mode requires the existing configured `DATABASE_URL` and separately reviewed/applied candidate DDL in `docs/sql/event-logbook-postgres-candidate.sql`. It is intentionally not a migration in the automatic migration directory. No Data API exposure or client grants are needed (see [Supabase API security](https://supabase.com/docs/guides/api/securing-your-api)). A backend connection must be separately authorized; do not create credentials or expose the non-public schema. A PostgreSQL transport failure, missing table/config, bad snapshot SHA or version mismatch fails closed. An existing local SQLite job without a corresponding PostgreSQL row requires an explicit migration; it is never silently restarted.
+
+One PostgreSQL row per scope/job holds a bounded, hash-verified transactional SQLite snapshot including the event chain, receipts, checkpoint, and exact immutable report bytes. An advisory transaction lock plus row/revision check serializes operations. SQLite runs in memory; an exclusive temporary staging directory contains only hash-verified artifact bytes during a transaction and is removed after completion. The fresh instance restores the exact bytes from the authoritative database, not a previous local directory. Database write/readback occurs before acknowledgement. The existing evidence Ledger remains separate and must be a durable backend when PostgreSQL mode is enabled; a Ledger metadata append alone is not proof of artifact survival.
+
+The test suite uses a transactional transport fixture and an isolated real PostgreSQL single-user SQL test that stores the exact snapshot, exits, restarts an isolated process, reads the exact snapshot back, and reconstructs the same job/payload and HTML report bytes through a fresh runner. This does not demonstrate a production database/psycopg network connection. No production restart, migration, permission, deployment or paid resource was performed.
+
+### Installed role mapping (candidate, not an installed-Skill binding)
+
+| Installed role | Runtime candidate and acceptance boundary |
+|---|---|
+| iris-project-intake | `iris.intake`; validated command, same identifiers |
+| iris-queue | Existing queue adapter, explicit registered workflow; isolated SQL gate, production unverified |
+| iris-search | `iris.knowledge.search`; canonical index only |
+| iris-read | `iris.knowledge.read`, `iris.artifact.readback`; pinned paths / actual report bytes |
+| iris-resume | `iris.knowledge.resume`, runner same-checkpoint recovery; staged context |
+| iris-build | `iris.artifact.build`; scoped safe report only, not general code execution |
+| iris-verify | `iris.verify` / join verifier and artifact readback checks; semantic acceptance not implied |
+| iris-record | `iris.record` and `iris.artifact.prepare`; central Logbook records events |
+| iris-write | `iris.artifact.write`; immutable target, independent read-back, no overwrite |
+| iris-loopback | `iris.loopback`; return to existing queue, not a new job |
+| iris-web-render | `iris.artifact.render` and scoped preview tool; static/sandbox fixture, no independent visual acceptance |
+| iris-web-publish | NOT AUTHORIZED; no execution route or deployment enabled |
+| iris-project-deliver | `iris.artifact.deliver`; exact report manifest, previous role evidence and job IDs |
+
+Role mapping does not claim every installed Skill can call these candidates in ChatGPT Native. Live MCP discovery, existing queue/worker integration, actual durable transport, and explicit publishing authority remain necessary before declaring production acceptance.

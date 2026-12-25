@@ -10,6 +10,7 @@ from ..security import jailed_path
 from .contracts import identity, payload, sha
 from .registry import flow
 from .nodes.intake import run as validate_intake
+from .postgres_logbook import backend
 
 JOB_TYPE='event_runtime_v1'
 GATE_MARKER='iris_event_queue_isolation_v1'
@@ -62,7 +63,7 @@ def wake_existing(scope_id,job_id):
 
 
 def scope_workspace(scope_id):
-    if os.getenv('IRIS_EVENT_DURABLE_WORKSPACE','').lower()!='true' or not os.getenv('IRIS_RUNTIME_WORKSPACE'):
+    if (backend()=='sqlite' and os.getenv('IRIS_EVENT_DURABLE_WORKSPACE','').lower()!='true') or not os.getenv('IRIS_RUNTIME_WORKSPACE'):
         raise RuntimeGuardError('EVENT_QUEUE_DURABLE_WORKSPACE_REQUIRED')
     root=Path(os.environ['IRIS_RUNTIME_WORKSPACE'])
     if not root.is_absolute():raise RuntimeGuardError('EVENT_QUEUE_WORKSPACE_NOT_ABSOLUTE')

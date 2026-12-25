@@ -3,7 +3,7 @@ import json
 import secrets
 from . import registry
 from .contracts import identity, payload, sha, encode
-from .logbook import Logbook
+from .postgres_logbook import make_logbook
 from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback, provenance, verify_join, knowledge_search, knowledge_read, knowledge_resume, artifact_build, artifact_prepare, artifact_write, artifact_readback, artifact_render, artifact_deliver
 from ..errors import RuntimeGuardError
 
@@ -12,9 +12,9 @@ WORKSPACE={'iris.artifact.write':artifact_write.run,'iris.artifact.readback':art
 HOST_TOOLS={'iris.source.read':source_read,'iris.knowledge.search':knowledge_search,'iris.knowledge.read':knowledge_read}
 
 class Runner:
-    def __init__(self, scope_root, scope_id, job_id):
+    def __init__(self, scope_root, scope_id, job_id, *, book=None):
         self.scope_id=identity(scope_id,'scope_id'); self.job_id=identity(job_id,'job_id')
-        self.book=Logbook(scope_root,self.job_id)
+        self.book=book if book is not None else make_logbook(scope_root,self.scope_id,self.job_id)
     def _check(self,c,state):
         if not state or state['scope_id']!=self.scope_id:
             raise RuntimeGuardError('EVENT_JOB_NOT_FOUND')
@@ -97,10 +97,20 @@ class Runner:
             s.pop('host_checkpoint',None)
             if s['workflow_id'] in ('report-artifact.v1','knowledge-artifact.v1'):
                 art=output['artifact']
-                output['manifest']={'job_id':self.job_id,'scope_id':self.scope_id,'payload_id':s['payload_id'],'target_id':art['target_id'],'version_sha256':art['version_sha256'],'shared_logbook_ref':'event-jobs/'+self.job_id+'/LOGBOOK.sqlite3','final_checkpoint_ref':f"{self.job_id}:{s['sequence']+1}",'registered_exit_node':node.node_id,'status':'DELIVERY_READY'}
+                output['manifest']={'job_id':self.job_id,'scope_id':self.scope_id,'payload_id':s['payload_id'],'target_id':art['target_id'],'version_sha256':art['version_sha256'],'shared_logbook_ref':getattr(self.book,'reference','event-jobs/'+self.job_id+'/LOGBOOK.sqlite3'),'final_checkpoint_ref':f"{self.job_id}:{s['sequence']+1}",'registered_exit_node':node.node_id,'status':'DELIVERY_READY'}
             s.update(status='COMPLETE',next_action='RETURN_TO_EXISTING_QUEUE',result=output)
         else: s.update(status='READY',next_action='ADVANCE')
         self._persist(c,s,'NODE_COMPLETED',{'node_id':node.node_id,'node_version':node.version,'output_sha256':sha(output),'output_event':node.output_event})
+    def read_artifact(self):
+        """Read and verify exact delivered artifact within the authoritative store transaction."""
+        with self.book.transaction() as c:
+            state=self._public(c,self.book.get(c))
+            artifact=(state.get('result') or {}).get('artifact',{})
+            if state['status']!='COMPLETE' or artifact.get('delivery_status')!='DELIVERY_READY':
+                raise RuntimeGuardError('EVENT_PREVIEW_NOT_DELIVERABLE')
+            raw=artifact_readback.read(artifact,self.book.directory)
+            return state,raw
+
     def status(self):
         with self.book.transaction() as c:
             return self._public(c,self.book.get(c))

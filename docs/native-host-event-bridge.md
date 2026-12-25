@@ -1,0 +1,14 @@
+# Native ChatGPT host binding for existing IRIS Core Runtime
+
+Do not create a duplicate plugin. The existing IRIS Core Runtime MCP connector must discover the event tools from the existing service after the owner has approved a deploy and actual durable configuration. Until then the source branch and local regression results are not live tool availability.
+
+## Actual event tool loop
+1. Read `iris_event_registry` for the explicitly registered workflow. Use the user's existing `job_id`, `scope_id`, and provided `payload_id`; do not choose a route independently of the user's instruction. For a new job, call `iris_event_start` (direct registered round) or `iris_event_enqueue` (existing queue; only when its gate is enabled). For an existing job, read `iris_event_status`, then `iris_event_advance` if indicated.
+2. `WAITING_HOST` returns one real pending `host_request`, with identity, script version, request ID and input hash. Do not reinterpret it as a completed action. No need to carry past chat turns into the next stage.
+3. If `request.kind=tool`, call only the named tool and exact arguments exposed and authorized in this Host. The current registry allows only `iris_state` read-only. Preserve the actual tool response. If `request.kind=model`, submit only `request.context` and the stage instruction to the active native model. No external model API is called by the runtime. Honor missing tool/data/authority as a blocked receipt or status, not fabricated output.
+4. For the actual structured output, call `iris_event_digest`, then submit `iris_event_receipt` using the exact request ID/scope/job/payload/node/version/input hash/output hash and actual output, with `outcome=ok` or `error`. A retry of the identical receipt is safe; do not repeat the tool action. If disconnected, read the existing checkpoint first.
+5. `RECOVERY_REQUIRED` preserves the failure. `iris_event_recover` is valid only for the registered safe source/model retry, with the exact failed checkpoint. Reuse that stage's true source context; do not recast the entire job.
+6. `COMPLETE` means registered event nodes and format/receipt checks finished. If write is enabled, `iris_event_persist` mirrors evidence to the existing Ledger and verifies readback; queued work uses the existing queue consumer. Never report live production success without the verified tool and queue receipts. Final model output is still `semantic_verified=false` unless independent domain evidence supports it.
+7. Return the verified artifact to the user and the `next_action` / loopback to the existing queue. Do not create a new job unless the user or actual queue authorizes it.
+
+These are deploy-time bindings for the existing host and existing backend. This document and the local CLI test do not change the installed Skill, plugin permissions, production environment, or account state.

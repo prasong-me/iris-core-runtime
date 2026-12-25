@@ -28,8 +28,8 @@ def _verify_args(args, required, optional=()):
 
 
 def start(ctx,args):
-    _verify_args(args,('job_id','workflow_id','command'),('scope_id',))
-    return _runner(ctx,args).start(args['workflow_id'],args['command'])
+    _verify_args(args,('job_id','workflow_id','command'),('scope_id','payload_id'))
+    return _runner(ctx,args).start(args['workflow_id'],args['command'],args.get('payload_id'))
 
 
 def status(ctx,args):
@@ -40,6 +40,10 @@ def advance(ctx,args):
     _verify_args(args,('job_id',),('scope_id',)); return _runner(ctx,args).advance()
 
 
+def recover(ctx,args):
+    _verify_args(args,('job_id','checkpoint'),('scope_id',))
+    return _runner(ctx,args).recover(args['checkpoint'])
+
 def receipt(ctx,args):
     _verify_args(args,('job_id','receipt'),('scope_id',)); runner=_runner(ctx,args); result=runner.receipt(args['receipt'])
     if queue_bridge.enabled() and result['status'] in ('COMPLETE','RECOVERY_REQUIRED'):
@@ -49,12 +53,12 @@ def receipt(ctx,args):
 
 
 def enqueue(ctx,args):
-    _verify_args(args,('job_id','workflow_id','command'),('scope_id',))
+    _verify_args(args,('job_id','workflow_id','command'),('scope_id','payload_id'))
     runner=_runner(ctx,args)
     # The worker and host must point to the very same durable scope directory.
     if queue_bridge.scope_workspace(runner.scope_id).resolve()!=ctx.resolve_scope(runner.scope_id).resolve():
         raise RuntimeGuardError('EVENT_QUEUE_WORKSPACE_MISMATCH')
-    return queue_bridge.enqueue(runner.scope_id,runner.job_id,args['workflow_id'],args['command'])
+    return queue_bridge.enqueue(runner.scope_id,runner.job_id,args['workflow_id'],args['command'],args.get('payload_id'))
 
 def registry_read(ctx,args):
     _verify_args(args,('workflow_id',)); return definition(args['workflow_id'])
@@ -100,11 +104,12 @@ def specs():
     receipt_fields.update(output={'type':'object'},outcome={'type':'string','enum':['ok','error']})
     return [
         ToolSpec('iris_event_registry','Read an explicitly registered event workflow and node identities.',schema(['workflow_id'],{'workflow_id':workflow}),registry_read),
-        ToolSpec('iris_event_enqueue','Enqueue a registered workflow in the existing autonomous queue (requires explicit queue gate).',schema(['job_id','workflow_id','command'],{**common,'workflow_id':workflow,'command':{'type':'string','minLength':1,'maxLength':20000}}),enqueue),
-        ToolSpec('iris_event_start','Submit a user command as an event. Returns pending host request or verified-format artifact; never calls a model API.',schema(['job_id','workflow_id','command'],{**common,'workflow_id':workflow,'command':{'type':'string','minLength':1,'maxLength':20000}}),start),
+        ToolSpec('iris_event_enqueue','Enqueue a registered workflow in the existing autonomous queue (requires explicit queue gate).',schema(['job_id','workflow_id','command'],{**common,'payload_id':id_field,'workflow_id':workflow,'command':{'type':'string','minLength':1,'maxLength':20000}}),enqueue),
+        ToolSpec('iris_event_start','Submit a user command as an event. Returns pending host request or verified-format artifact; never calls a model API.',schema(['job_id','workflow_id','command'],{**common,'payload_id':id_field,'workflow_id':workflow,'command':{'type':'string','minLength':1,'maxLength':20000}}),start),
         ToolSpec('iris_event_status','Read same-job checkpoint and logbook verification.',schema(['job_id'],common),status),
         ToolSpec('iris_event_advance','Continue registered nodes from existing checkpoint; does not replay host tools.',schema(['job_id'],common),advance),
         ToolSpec('iris_event_digest','Hash structured output for the receipt. Does not execute or verify external action.',schema(['output'],{'output':{'type':'object'}}),digest_output),
         ToolSpec('iris_event_persist','Persist the completed receipt-format artifact to the existing evidence ledger and verify exact readback (requires explicit write enable).',schema(['job_id'],common),persist),
+        ToolSpec('iris_event_recover','Resume one registered read-only/model recovery from the exact failed checkpoint. No automatic retry.',schema(['job_id','checkpoint'],{**common,'checkpoint':{'type':'string','minLength':1,'maxLength':200}}),recover),
         ToolSpec('iris_event_receipt','Return actual correlated host result; no arbitrary route or credentials.',schema(['job_id','receipt'],{**common,'receipt':schema(list(receipt_fields),receipt_fields)}),receipt),
     ]

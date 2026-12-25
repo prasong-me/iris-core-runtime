@@ -37,17 +37,18 @@ class Runner:
     def _public(self,c,s):
         ledger=self._check(c,s)
         return {'scope_id':self.scope_id,'job_id':self.job_id,'payload_id':s['payload_id'],'registry_sha256':s['registry_sha256'],'status':s['status'],'event_type':s['event_type'],'checkpoint':s['event_id'],'next_action':s['next_action'],'host_request':s.get('host_request'),'result':s.get('result'),'error':s.get('error'),'ledger':ledger}
-    def start(self,workflow_id,command):
+    def start(self,workflow_id,command,payload_id=None):
         nodes=registry.flow(workflow_id)
         d=payload({'command':command}); intake.run(d)
-        job_hash=sha({'workflow_id':workflow_id,'data':d})
+        provided_id=identity(payload_id,'payload_id') if payload_id is not None else None
+        job_hash=sha({'workflow_id':workflow_id,'data':d,**({'payload_id':provided_id} if provided_id is not None else {})})
         with self.book.transaction(create=True) as c:
             existing=self.book.get(c)
             if existing:
                 self._check(c,existing)
                 if existing['job_hash']!=job_hash: raise RuntimeGuardError('EVENT_JOB_IDEMPOTENCY_CONFLICT')
                 return self._public(c,existing)
-            s={'scope_id':self.scope_id,'job_id':self.job_id,'workflow_id':workflow_id,'registry_sha256':registry.definition(workflow_id)['registry_sha256'],'job_hash':job_hash,'payload_id':sha(d),'sequence':0,'index':0,'event_type':nodes[0].input_event,'data':d,'status':'READY','next_action':'ADVANCE','head':None}
+            s={'scope_id':self.scope_id,'job_id':self.job_id,'workflow_id':workflow_id,'registry_sha256':registry.definition(workflow_id)['registry_sha256'],'job_hash':job_hash,'payload_id':provided_id or sha(d),'sequence':0,'index':0,'event_type':nodes[0].input_event,'data':d,'status':'READY','next_action':'ADVANCE','head':None}
             self._persist(c,s,'JOB_ACCEPTED',{'input_sha256':sha(d)})
             return self._drive(c,s)
     def _drive(self,c,s):
@@ -78,6 +79,7 @@ class Runner:
                 if node.mode!='local':
                     specific=source_read.request(s['data'],self.scope_id) if node.mode=='host_tool' else model_analyze.request(s['data'])
                     req={'request_id':secrets.token_hex(16),'scope_id':self.scope_id,'job_id':self.job_id,'payload_id':s['payload_id'],'node_id':node.node_id,'node_version':node.version,'input_sha256':sha(specific),'request':specific}
+                    s['host_checkpoint']={'request_id':req['request_id'],'node_id':node.node_id,'event_type':s['event_type'],'index':s['index'],'data':s['data'],'branch_results':s.get('branch_results')}
                     s.update(status='WAITING_HOST',next_action='SUBMIT_HOST_RECEIPT',host_request=req)
                     self._persist(c,s,'HOST_REQUESTED',{'node_id':node.node_id,'request_id':req['request_id'],'input_sha256':req['input_sha256']})
                     break
@@ -90,6 +92,7 @@ class Runner:
     def _transition(self,c,s,node,output):
         s['data']=output; s['index']+=1; s['event_type']=node.output_event
         if s['index']==len(registry.flow(s['workflow_id'])):
+            s.pop('host_checkpoint',None)
             s.update(status='COMPLETE',next_action='RETURN_TO_EXISTING_QUEUE',result=output)
         else: s.update(status='READY',next_action='ADVANCE')
         self._persist(c,s,'NODE_COMPLETED',{'node_id':node.node_id,'node_version':node.version,'output_sha256':sha(output),'output_event':node.output_event})
@@ -99,6 +102,27 @@ class Runner:
     def advance(self):
         with self.book.transaction() as c:
             s=self.book.get(c); self._check(c,s)
+            return self._drive(c,s)
+    def recover(self,checkpoint):
+        """Registered safe recovery only: retry one read-only tool/model stage from exact checkpoint.
+        No automatic recovery, fabricated receipt, or replay of unknown external writes.
+        """
+        with self.book.transaction() as c:
+            s=self.book.get(c); self._check(c,s)
+            if s['status']!='RECOVERY_REQUIRED' or checkpoint!=s['event_id']:
+                raise RuntimeGuardError('EVENT_RECOVERY_CHECKPOINT_MISMATCH')
+            if s.get('error') not in ('EVENT_HOST_REPORTED_ERROR','EVENT_MODEL_OUTPUT_INVALID','EVENT_SOURCE_RECEIPT_INVALID'):
+                raise RuntimeGuardError('EVENT_RECOVERY_ROUTE_NOT_REGISTERED')
+            saved=s.get('host_checkpoint')
+            if not saved:raise RuntimeGuardError('EVENT_RECOVERY_HOST_CHECKPOINT_MISSING')
+            target=registry.binding(s['workflow_id'],saved['event_type'],saved['node_id'])
+            if target.mode not in ('host_tool','host_model') or target.node_id not in ('iris.source.read','iris.model.analyze'):
+                raise RuntimeGuardError('EVENT_RECOVERY_ROUTE_NOT_REGISTERED')
+            prior_error=s.pop('error');s.pop('result',None);s.pop('host_request',None)
+            s.update(status='READY',next_action='ADVANCE',event_type=saved['event_type'],index=saved['index'],data=saved['data'])
+            if saved['branch_results'] is not None:s['branch_results']=saved['branch_results']
+            else:s.pop('branch_results',None)
+            self._persist(c,s,'RECOVERY_AUTHORIZED',{'previous_checkpoint':checkpoint,'previous_request_id':saved['request_id'],'reason':prior_error,'node_id':saved['node_id']})
             return self._drive(c,s)
     def receipt(self,receipt):
         r=payload(receipt)

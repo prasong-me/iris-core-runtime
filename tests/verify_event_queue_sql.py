@@ -24,7 +24,7 @@ def main(binary_dir):
          "WITH candidate AS (SELECT id,status FROM iris_autonomous_jobs WHERE scope_id='default' AND job_type=ANY(ARRAY['event_runtime_v1']) AND status IN ('queued','recovery_pending') AND run_at<=NOW() ORDER BY run_at,id FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE iris_autonomous_jobs AS job SET status='running',attempts=job.attempts+1,locked_by='python-fixture',locked_at=NOW() FROM candidate WHERE job.id=candidate.id RETURNING job.job_type AS python_claim_type;",
          "UPDATE iris_autonomous_jobs SET status='recovery_pending',run_at='infinity',locked_by=NULL,locked_at=NULL,last_error='WAITING_HOST' WHERE job_key='fixture-event' AND locked_by='python-fixture';",
          "SELECT count(*)=1 AS waiting_not_due FROM iris_autonomous_jobs WHERE job_key='fixture-event' AND status='recovery_pending' AND run_at>NOW();",
-         "UPDATE iris_autonomous_jobs SET status='queued',run_at=NOW(),last_error=NULL WHERE job_key='fixture-event' AND scope_id='default' AND job_type='event_runtime_v1' AND status='recovery_pending' AND last_error='WAITING_HOST';",
+         "UPDATE iris_autonomous_jobs SET status='queued',run_at=NOW(),last_error=NULL WHERE job_key='fixture-event' AND scope_id='default' AND job_type='event_runtime_v1' AND status='recovery_pending' AND last_error IN ('WAITING_HOST','RECOVERY_REQUIRED');",
          "SELECT count(*)=1 AS wake_due FROM iris_autonomous_jobs WHERE job_key='fixture-event' AND status='queued' AND run_at<=NOW();",
          "SELECT position('iris_event_queue_isolation_v1' in pg_get_functiondef('public.iris_claim_autonomous_job(text,text)'::regprocedure))>0 AS gate_verified;"]
     with TemporaryDirectory(prefix='iris-pg-fixture-') as directory:

@@ -199,3 +199,48 @@ def test_existing_queue_requires_real_migration_marker():
         def fetchone(self):return {'definition':self.definition}
     with pytest.raises(RuntimeGuardError,match='EDGE_ISOLATION'):require_gate(Fake('unmodified'))
     require_gate(Fake(GATE_MARKER+' job_type'))
+
+
+def test_registered_recovery_preserves_payload_and_checkpoint(tmp_path):
+    runner=run(tmp_path);first=runner.start('command-analysis.v1','task','original-payload-001')
+    failed=runner.receipt(make_receipt(first['host_request'],{'answer':''}))
+    assert failed['status']=='RECOVERY_REQUIRED' and failed['payload_id']=='original-payload-001'
+    with pytest.raises(RuntimeGuardError,match='CHECKPOINT_MISMATCH'):runner.recover('wrong')
+    recovered=runner.recover(failed['checkpoint'])
+    assert recovered['status']=='WAITING_HOST' and recovered['payload_id']==first['payload_id']
+    assert recovered['host_request']['request_id']!=first['host_request']['request_id']
+    assert recovered['host_request']['request']==first['host_request']['request']
+    final=runner.receipt(make_receipt(recovered['host_request'],{'answer':'fixture valid','evidence_refs':[]}))
+    assert final['status']=='COMPLETE' and final['ledger']['entries']>failed['ledger']['entries']
+
+
+def test_cli_actual_entry_preserves_same_logbook(tmp_path):
+    from pathlib import Path
+    import subprocess,sys
+    cli=Path(__file__).resolve().parents[1]/'scripts/run.py'
+    scope=tmp_path/'scopes'/'default'; state=scope/'event-jobs'/'cli-job'
+    reg=tmp_path/'registry.json';job=tmp_path/'job.json';receipt=tmp_path/'receipt.json'
+    def execute(*args):return subprocess.run([sys.executable,str(cli),*map(str,args)],capture_output=True,text=True,check=True)
+    reg.write_text(execute('--describe-workflow','command-analysis.v1').stdout)
+    job.write_text(json.dumps({'job_id':'cli-job','scope_id':'default','workflow_id':'command-analysis.v1','command':'demo','payload_id':'original-cli-payload'}))
+    common=('--registry',reg,'--job',job,'--state-dir',state)
+    first=json.loads(execute(*common).stdout);assert first['status']=='WAITING_HOST'
+    receipt.write_text(json.dumps(make_receipt(first['host_request'],{'answer':'fixture','evidence_refs':[]})))
+    done=json.loads(execute(*common,'--host-receipt',receipt).stdout)
+    assert done['status']=='COMPLETE' and done['payload_id']=='original-cli-payload'
+    assert list(scope.rglob('LOGBOOK.sqlite3'))==[state/'LOGBOOK.sqlite3']
+    assert done==json.loads(execute(*common,'--host-receipt',receipt).stdout)
+
+
+def test_fanout_recovery_reuses_provenance_branch(tmp_path):
+    runner=run(tmp_path);first=runner.start('runtime-state-analysis.v2','read')
+    state={'scope_id':'default','ledger':{'valid':True,'head':'x'},'entries':[]}
+    model=runner.receipt(make_receipt(first['host_request'],state))
+    failed=runner.receipt(make_receipt(model['host_request'],{'answer':''}))
+    retry=runner.recover(failed['checkpoint'])
+    assert retry['status']=='WAITING_HOST' and retry['host_request']['request']==model['host_request']['request']
+    final=runner.receipt(make_receipt(retry['host_request'],{'answer':'fixture','evidence_refs':[]}))
+    assert final['status']=='COMPLETE'
+    with sqlite3.connect(runner.book.path) as c:
+        events=[json.loads(row[0]) for row in c.execute('SELECT body FROM events ORDER BY seq')]
+    assert sum(e['detail'].get('output_event')=='iris.provenance.recorded' for e in events)==1

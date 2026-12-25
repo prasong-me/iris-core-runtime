@@ -37,9 +37,9 @@ def job_key(scope_id,job_id):
     return 'event-runtime:'+sha({'scope_id':identity(scope_id,'scope_id'),'job_id':identity(job_id,'job_id')})
 
 
-def enqueue(scope_id,job_id,workflow_id,command):
+def enqueue(scope_id,job_id,workflow_id,command,payload_id=None):
     flow(workflow_id); validate_intake({'command':command})
-    data=payload({'job_id':job_id,'workflow_id':workflow_id,'command':command})
+    data=payload({'job_id':job_id,'workflow_id':workflow_id,'command':command,**({'payload_id':identity(payload_id,'payload_id')} if payload_id is not None else {})})
     key=job_key(scope_id,job_id)
     with connection() as conn:
         require_gate(conn)
@@ -57,7 +57,7 @@ def wake_existing(scope_id,job_id):
         require_gate(conn)
         updated=conn.execute('''UPDATE iris_autonomous_jobs SET status='queued',run_at=NOW(),last_error=NULL
                                 WHERE job_key=%s AND scope_id=%s AND job_type=%s
-                                AND status='recovery_pending' AND last_error='WAITING_HOST' ''',(job_key(scope_id,job_id),scope_id,JOB_TYPE)).rowcount
+                                AND status='recovery_pending' AND last_error IN ('WAITING_HOST','RECOVERY_REQUIRED') ''',(job_key(scope_id,job_id),scope_id,JOB_TYPE)).rowcount
         return bool(updated)
 
 

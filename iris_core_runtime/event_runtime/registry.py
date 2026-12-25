@@ -70,4 +70,7 @@ def definition(workflow):
         result['joins']=[JOINS[workflow]]
         result['registry_sha256']=sha({'nodes':nodes,'joins':result['joins']})
     else: result['registry_sha256']=sha(nodes)
+    for n in result['nodes']:
+        module='verify_join' if n['node_id']=='iris.verify' and n['version']=='2.0.0' else _MODULES[n['node_id']]
+        n['script_path']='iris_core_runtime/event_runtime/nodes/'+module+'.py'
     return result

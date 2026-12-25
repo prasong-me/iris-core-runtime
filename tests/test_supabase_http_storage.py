@@ -42,3 +42,23 @@ def test_http_summary_store_roundtrip(monkeypatch):
     store = SupabaseHttpSummaryStore(SupabaseHttpClient("https://example.supabase.co/functions/v1/iris-runtime-gateway", "test-token"))
     assert store.save_summary("scope-1", "win-1", "saved", [])["summary_text"] == "saved"
     assert store.list_summaries("scope-1")[0]["window_id"] == "win-1"
+
+
+def test_partial_gateway_auto_fails_closed(monkeypatch,tmp_path):
+    import pytest
+    from iris_core_runtime.storage import get_ledger
+    from iris_core_runtime.errors import RuntimeGuardError
+    monkeypatch.setenv('IRIS_STORAGE_BACKEND','auto');monkeypatch.setenv('IRIS_SUPABASE_GATEWAY_URL','https://example.invalid');monkeypatch.delenv('IRIS_SUPABASE_GATEWAY_TOKEN',raising=False)
+    with pytest.raises(RuntimeGuardError,match='CONFIG_REQUIRED') as e:get_ledger(tmp_path,'default')
+    assert 'example.invalid' not in str(e.value) and '"token_configured": false' in str(e.value)
+
+
+def test_gateway_errors_do_not_leak_upstream(monkeypatch):
+    import pytest,io
+    from urllib.error import HTTPError,URLError
+    from iris_core_runtime.errors import RuntimeGuardError
+    def err(request,timeout):raise HTTPError(request.full_url,403,'secret',{},io.BytesIO(b'test-token https://example.invalid'))
+    monkeypatch.setattr('iris_core_runtime.supabase_http.urlopen',err)
+    client=SupabaseHttpClient('https://example.invalid','test-token')
+    with pytest.raises(RuntimeGuardError,match='HTTP_403') as e:client.request('GET','/ledger/x')
+    assert 'test-token' not in str(e.value) and 'example.invalid' not in str(e.value)

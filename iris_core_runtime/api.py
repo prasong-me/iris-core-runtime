@@ -325,6 +325,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             spec = tool_catalog.get(params.get("name") or "")
             if spec is None:
                 return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"Unknown tool: {params.get('name')}"}}, headers={"Mcp-Session-Id": sid})
+            if spec.name.startswith("iris_event_") and not oauth_store.verify_event_operator(request_obj.headers.get("authorization")):
+                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": "EVENT_OPERATOR_ROLE_DENIED"}}, headers={"Mcp-Session-Id": sid})
             try:
                 result = spec.handler(tool_context, params.get("arguments") or {})
             except Exception as exc:

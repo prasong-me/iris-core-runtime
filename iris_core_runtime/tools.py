@@ -306,6 +306,9 @@ def build_catalog(ctx: ToolContext) -> dict[str, ToolSpec]:
             handler=resume_ops.save,
         ),
     ]
+    from .event_runtime import gateway as event_gateway
+    if event_gateway.enabled():
+        specs.extend(event_gateway.specs())
     return {spec.name: spec for spec in specs}
 
 

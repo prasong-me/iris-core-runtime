@@ -249,7 +249,7 @@ def get_ledger(scoped_workspace: Path, scope_id: str):
             raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         return PostgresEvidenceLedger(db_url, scope_id)
     if mode == "auto":
-        if os.getenv("IRIS_SUPABASE_GATEWAY_URL") and os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN"):
+        if os.getenv("IRIS_SUPABASE_GATEWAY_URL") or os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN"):
             client, ledger_type, _ = _http_stores()
             return ledger_type(scope_id, client)
         if db_url:
@@ -268,7 +268,7 @@ def get_summary_store(scoped_workspace: Path):
             raise RuntimeGuardError("DATABASE_URL_REQUIRED_FOR_POSTGRES")
         return PostgresSummaryStore(db_url)
     if mode == "auto":
-        if os.getenv("IRIS_SUPABASE_GATEWAY_URL") and os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN"):
+        if os.getenv("IRIS_SUPABASE_GATEWAY_URL") or os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN"):
             client, _, summary_type = _http_stores()
             return summary_type(client)
         if db_url:

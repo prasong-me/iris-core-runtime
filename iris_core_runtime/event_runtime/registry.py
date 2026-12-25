@@ -1,0 +1,59 @@
+"""Server-owned identities, stage contracts and routes; never caller-selected nodes."""
+from dataclasses import dataclass
+from pathlib import Path
+from hashlib import sha256
+from .contracts import sha
+from ..errors import RuntimeGuardError
+
+@dataclass(frozen=True)
+class Node:
+    node_id: str
+    version: str
+    input_event: str
+    output_event: str
+    mode: str
+
+NODES = (
+    Node('iris.intake','1.0.0','iris.intake.v1','iris.intake.ready','local'),
+    Node('iris.source.read','1.0.0','iris.intake.ready','iris.source.ready','host_tool'),
+    Node('iris.model.analyze','1.0.0','iris.source.ready','iris.model.result','host_model'),
+    Node('iris.verify','1.0.0','iris.model.result','iris.verify.result','local'),
+    Node('iris.record','1.0.0','iris.verify.result','iris.record.ready','local'),
+    Node('iris.deliver','1.0.0','iris.record.ready','iris.delivered','local'),
+    Node('iris.loopback','1.0.0','iris.delivered','iris.loopback.ready','local'),
+)
+WORKFLOWS = {'command-analysis.v1': ('iris.intake','iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback'),
+             'runtime-state-analysis.v1': tuple(n.node_id for n in NODES)}
+
+
+def flow(workflow: str):
+    if workflow not in WORKFLOWS:
+        raise RuntimeGuardError('EVENT_WORKFLOW_NOT_REGISTERED')
+    by_id = {n.node_id:n for n in NODES}
+    result = []
+    prior = 'iris.intake.v1'
+    for node_id in WORKFLOWS[workflow]:
+        node = by_id[node_id]
+        # The plain command path has no source node. Declare the alternate event binding.
+        if node_id == 'iris.model.analyze' and workflow == 'command-analysis.v1':
+            node = Node(node.node_id,node.version,'iris.intake.ready',node.output_event,node.mode)
+        if node.input_event != prior:
+            raise RuntimeGuardError('EVENT_REGISTRY_TRANSITION_INVALID')
+        result.append(node)
+        prior = node.output_event
+    return tuple(result)
+
+
+_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback'}
+
+
+def binding(workflow,event_type):
+    matching=[node for node in flow(workflow) if node.input_event==event_type]
+    if len(matching)!=1:
+        raise RuntimeGuardError('EVENT_REGISTRY_BINDING_NOT_UNIQUE')
+    return matching[0]
+
+
+def definition(workflow):
+    nodes = [vars(n) | {'script_sha256':sha256((Path(__file__).parent/'nodes'/(_MODULES[n.node_id]+'.py')).read_bytes()).hexdigest()} for n in flow(workflow)]
+    return {'registry_id': 'iris.event-runtime.v1','workflow_id':workflow,'nodes':nodes,'registry_sha256':sha(nodes)}

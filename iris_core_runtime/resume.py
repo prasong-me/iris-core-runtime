@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import base64
 import json
+import os
+import hashlib
+import threading
+from collections import OrderedDict
 import re
 import urllib.error
 import urllib.parse
@@ -32,47 +36,82 @@ def _scope(arguments: dict[str, Any], context: Any) -> tuple[str, Any]:
     return scope_id, context.resolve_scope(scope_id)
 
 
-def _github_file(path: str) -> dict[str, Any]:
-    if not isinstance(path, str) or not path.startswith("knowledge/") or ".." in path.split("/") or not path.endswith(".md"):
-        raise RuntimeGuardError("RESUME_PATH_NOT_ALLOWED")
-    encoded_path = urllib.parse.quote(path, safe="/")
-    url = f"{GITHUB_API}/repos/{REPOSITORY}/contents/{encoded_path}?ref={BRANCH}"
-    request = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "Resume-Continuity-MCP/1.0",
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    )
+# Cache only immutable, pinned sources; every reuse requires an upstream 304.
+_CACHE = OrderedDict()
+_CACHE_LOCK = threading.Lock()
+_COMMIT = re.compile(r"[0-9a-f]{40}\Z")
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _github_get(path: str, etag: str | None = None):
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Resume-Continuity-MCP/1.1", "X-GitHub-Api-Version": "2022-11-28"}
+    token = os.getenv("IRIS_RESUME_GITHUB_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    if etag:
+        headers["If-None-Match"] = etag
+    request = urllib.request.Request(GITHUB_API + path, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=12) as response:
-            data = json.loads(response.read().decode("utf-8"))
+        with urllib.request.build_opener(_NoRedirect()).open(request, timeout=12) as response:
+            return json.loads(response.read().decode("utf-8")), response.headers.get("ETag"), False
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            raise RuntimeGuardError(f"RESUME_SOURCE_NOT_FOUND:{path}") from exc
-        raise RuntimeGuardError(f"RESUME_GITHUB_HTTP_{exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise RuntimeGuardError(f"RESUME_GITHUB_UNAVAILABLE:{type(exc).__name__}") from exc
-    if data.get("type") != "file" or data.get("encoding") != "base64":
+        if exc.code == 304 and etag:
+            return None, etag, True
+        if exc.code in (403,429):
+            rate = exc.code == 429 or exc.headers.get("X-RateLimit-Remaining") == "0" or bool(exc.headers.get("Retry-After"))
+            raise RuntimeGuardError("RESUME_GITHUB_RATE_LIMIT" if rate else "RESUME_GITHUB_PERMISSION_403") from None
+        raise RuntimeGuardError(f"RESUME_GITHUB_HTTP_{exc.code}") from None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        raise RuntimeGuardError(f"RESUME_GITHUB_UNAVAILABLE:{type(exc).__name__}") from None
+
+
+def _source_commit():
+    data, _, _ = _github_get(f"/repos/{REPOSITORY}/commits/{BRANCH}")
+    value = data.get("sha") if isinstance(data,dict) else None
+    if not isinstance(value,str) or not _COMMIT.fullmatch(value):
+        raise RuntimeGuardError("RESUME_SOURCE_COMMIT_UNVERIFIED")
+    return value
+
+
+def _github_file(path: str, source_commit_sha: str) -> dict[str, Any]:
+    if not isinstance(path, str) or not re.fullmatch(r"knowledge/[A-Za-z0-9._/-]+\.md", path) or ".." in path.split("/"):
+        raise RuntimeGuardError("RESUME_PATH_NOT_ALLOWED")
+    if not isinstance(source_commit_sha,str) or not _COMMIT.fullmatch(source_commit_sha):
+        raise RuntimeGuardError("RESUME_SOURCE_COMMIT_UNVERIFIED")
+    key=(source_commit_sha,path)
+    with _CACHE_LOCK:
+        cached=_CACHE.get(key)
+    encoded_path = urllib.parse.quote(path, safe="/")
+    data, etag, not_modified = _github_get(f"/repos/{REPOSITORY}/contents/{encoded_path}?ref={source_commit_sha}",cached[0] if cached else None)
+    if not_modified:
+        if not cached:
+            raise RuntimeGuardError("RESUME_CACHE_REVALIDATION_FAILED")
+        return dict(cached[1])
+    if not isinstance(data,dict) or data.get("type") != "file" or data.get("encoding") != "base64":
         raise RuntimeGuardError(f"RESUME_SOURCE_NOT_TEXT:{path}")
     try:
-        decoded = base64.b64decode(data["content"]).decode("utf-8")
-    except Exception as exc:
-        raise RuntimeGuardError(f"RESUME_SOURCE_DECODE_FAILED:{path}") from exc
-    return {
-        "path": path,
-        "content": decoded,
-        "blob_sha": data.get("sha"),
-        "html_url": data.get("html_url"),
-        "size": data.get("size"),
-    }
+        raw = base64.b64decode("".join(data["content"].split()),validate=True)
+        decoded = raw.decode("utf-8")
+        blob=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+        if data.get("sha") != blob or data.get("size") != len(raw):
+            raise ValueError("blob identity mismatch")
+    except (ValueError,KeyError,TypeError,AttributeError):
+        raise RuntimeGuardError(f"RESUME_SOURCE_DECODE_OR_IDENTITY_FAILED:{path}") from None
+    result={"path":path,"content":decoded,"blob_sha":blob,"source_commit_sha":source_commit_sha,"html_url":data.get("html_url"),"size":len(raw)}
+    if etag:
+        with _CACHE_LOCK:
+            _CACHE[key]=(etag,dict(result)); _CACHE.move_to_end(key)
+            while len(_CACHE)>64: _CACHE.popitem(last=False)
+    return result
 
 
 def load(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(arguments, dict):
         raise RuntimeGuardError("RESUME_ARGUMENTS_MUST_BE_OBJECT")
-    source = _github_file(INDEX_PATH)
+    source = _github_file(INDEX_PATH, _source_commit())
     return {
         "operation": "resume.load",
         "repository": REPOSITORY,
@@ -87,7 +126,7 @@ def locate(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(arguments, dict):
         raise RuntimeGuardError("RESUME_ARGUMENTS_MUST_BE_OBJECT")
     query = _text(arguments.get("query"), "query", maximum=500)
-    source = _github_file(INDEX_PATH)
+    source = _github_file(INDEX_PATH, _source_commit())
     lines = source["content"].splitlines()
     terms = [term.casefold() for term in re.findall(r"[^\s,;]+", query) if len(term) > 1]
     matches = []
@@ -117,17 +156,21 @@ def reconstruct(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     paths = arguments.get("paths", [])
     if not isinstance(paths, list) or len(paths) > 8 or not all(isinstance(p, str) for p in paths):
         raise RuntimeGuardError("RESUME_ARGUMENT_INVALID:paths")
-    index = _github_file(INDEX_PATH)
+    commit = _source_commit()
+    index = _github_file(INDEX_PATH, commit)
     sources = []
     for path in paths:
-        sources.append(_github_file(path))
+        sources.append(_github_file(path, commit))
     ledger = get_ledger(workspace, scope_id)
     verification = ledger.verify()
+    if verification.get("valid") is not True:
+        raise RuntimeGuardError("RESUME_LEDGER_VERIFICATION_FAILED")
     entries = ledger.read_recent(30)
     return {
         "operation": "resume.reconstruct",
         "repository": REPOSITORY,
         "branch": BRANCH,
+        "source_commit_sha": commit,
         "index_source": {k: v for k, v in index.items() if k != "content"},
         "index_excerpt": index["content"][:12000],
         "sources": [{k: v for k, v in item.items() if k != "content"} | {"content": item["content"][:16000]} for item in sources],
@@ -176,6 +219,8 @@ def continue_work(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
                 "repository": REPOSITORY,
                 "branch": BRANCH,
                 "index_path": INDEX_PATH,
+                "source_commit_sha": reconstructed["source_commit_sha"],
+                "context_bundle": reconstructed,
             },
         )
         result["dispatch"] = {"status": "executed", "evidence_id": evidence_id, "result": dispatched}

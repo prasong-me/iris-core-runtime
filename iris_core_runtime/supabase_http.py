@@ -3,11 +3,18 @@ from __future__ import annotations
 import json
 import os
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 from typing import Any
 
 from .errors import DuplicateEvidenceError, RuntimeGuardError
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def urlopen(request, timeout):
+    return build_opener(_NoRedirect()).open(request, timeout=timeout)
 
 
 class SupabaseHttpClient:
@@ -15,7 +22,10 @@ class SupabaseHttpClient:
         self.base_url = (base_url or os.getenv("IRIS_SUPABASE_GATEWAY_URL", "")).strip().rstrip("/")
         self.token = (token or os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN", "")).strip()
         if not self.base_url or not self.token:
-            raise RuntimeGuardError("SUPABASE_HTTP_GATEWAY_CONFIG_REQUIRED")
+            raise RuntimeGuardError("SUPABASE_HTTP_GATEWAY_CONFIG_REQUIRED:" + json.dumps({"url_configured":bool(self.base_url),"token_configured":bool(self.token),"backend":"supabase_http"}))
+        parsed=urlsplit(self.base_url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise RuntimeGuardError("SUPABASE_HTTP_GATEWAY_URL_INVALID")
 
     def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
         body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -34,10 +44,9 @@ class SupabaseHttpClient:
                 raw = response.read()
                 return json.loads(raw.decode("utf-8")) if raw else {}
         except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:800]
-            raise RuntimeGuardError(f"SUPABASE_GATEWAY_HTTP_{exc.code}:{detail}") from exc
-        except (URLError, TimeoutError, OSError) as exc:
-            raise RuntimeGuardError(f"SUPABASE_GATEWAY_UNAVAILABLE:{exc}") from exc
+            raise RuntimeGuardError(f"SUPABASE_GATEWAY_HTTP_{exc.code}") from None
+        except (URLError, TimeoutError, OSError, ValueError) as exc:
+            raise RuntimeGuardError(f"SUPABASE_GATEWAY_UNAVAILABLE:{type(exc).__name__}") from None
 
 
 class SupabaseHttpEvidenceLedger:

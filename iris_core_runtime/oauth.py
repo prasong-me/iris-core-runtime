@@ -96,7 +96,7 @@ class OAuthStore:
         now = time.time()
         access_token = self._pack(
             "iris_mcp_",
-            {"exp": int(now + ACCESS_TTL_SECONDS), "j": secrets.token_urlsafe(9)},
+            {"exp": int(now + ACCESS_TTL_SECONDS), "j": secrets.token_urlsafe(9), "cid": client_id, "s": scope},
         )
         refresh_token = self._pack(
             "iris_ref_",
@@ -157,6 +157,21 @@ class OAuthStore:
             exp = payload.get("exp")
             return isinstance(exp, (int, float)) and exp > time.time()
         return False
+
+
+    def verify_event_operator(self, authorization: Optional[str]) -> bool:
+        """New event actions are opt-in for operator token or explicitly approved OAuth clients.
+        Legacy signed tokens lacking a client identity cannot authorize this role.
+        """
+        if not self.verify_bearer(authorization):
+            return False
+        supplied = (authorization or "").partition(" ")[2]
+        operator = os.getenv("IRIS_API_TOKEN", "")
+        if operator and hmac.compare_digest(supplied, operator):
+            return os.getenv("IRIS_EVENT_STATIC_OPERATOR_ENABLED", "").lower() == "true"
+        allowed = {x.strip() for x in os.getenv("IRIS_EVENT_OAUTH_CLIENT_IDS", "").split(",") if x.strip()}
+        rec = self.tokens.get(supplied) or self._unpack("iris_mcp_", supplied) or {}
+        return (rec.get("client_id") or rec.get("cid")) in allowed and (rec.get("scope") or rec.get("s")) == "iris:mcp"
 
 def _base_url(request: Request) -> str:
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme

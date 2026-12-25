@@ -17,13 +17,16 @@ NODES = (
     Node('iris.intake','1.0.0','iris.intake.v1','iris.intake.ready','local'),
     Node('iris.source.read','1.0.0','iris.intake.ready','iris.source.ready','host_tool'),
     Node('iris.model.analyze','1.0.0','iris.source.ready','iris.model.result','host_model'),
+    Node('iris.provenance','1.0.0','iris.source.ready','iris.provenance.recorded','local'),
     Node('iris.verify','1.0.0','iris.model.result','iris.verify.result','local'),
     Node('iris.record','1.0.0','iris.verify.result','iris.record.ready','local'),
     Node('iris.deliver','1.0.0','iris.record.ready','iris.delivered','local'),
     Node('iris.loopback','1.0.0','iris.delivered','iris.loopback.ready','local'),
 )
 WORKFLOWS = {'command-analysis.v1': ('iris.intake','iris.model.analyze','iris.verify','iris.record','iris.deliver','iris.loopback'),
-             'runtime-state-analysis.v1': tuple(n.node_id for n in NODES)}
+             'runtime-state-analysis.v1': tuple(n.node_id for n in NODES if n.node_id!='iris.provenance'),
+             'runtime-state-analysis.v2': tuple(n.node_id for n in NODES)}
+JOINS={'runtime-state-analysis.v2':{'join_id':'verification-inputs.v1','required_events':['iris.model.result','iris.provenance.recorded'],'output_event':'iris.verification.inputs'}}
 
 
 def flow(workflow: str):
@@ -37,23 +40,34 @@ def flow(workflow: str):
         # The plain command path has no source node. Declare the alternate event binding.
         if node_id == 'iris.model.analyze' and workflow == 'command-analysis.v1':
             node = Node(node.node_id,node.version,'iris.intake.ready',node.output_event,node.mode)
-        if node.input_event != prior:
+        if workflow in JOINS and node_id=='iris.verify':
+            node=Node(node.node_id,'2.0.0',JOINS[workflow]['output_event'],node.output_event,node.mode)
+        if workflow not in JOINS and node.input_event != prior:
             raise RuntimeGuardError('EVENT_REGISTRY_TRANSITION_INVALID')
         result.append(node)
         prior = node.output_event
     return tuple(result)
 
 
-_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback'}
+_MODULES={'iris.intake':'intake','iris.source.read':'source_read','iris.model.analyze':'model_analyze','iris.provenance':'provenance','iris.verify':'verify','iris.record':'record','iris.deliver':'deliver','iris.loopback':'loopback'}
 
 
-def binding(workflow,event_type):
-    matching=[node for node in flow(workflow) if node.input_event==event_type]
+def subscriptions(workflow,event_type):
+    return tuple(node for node in flow(workflow) if node.input_event==event_type)
+
+
+def binding(workflow,event_type,node_id=None):
+    matching=[node for node in subscriptions(workflow,event_type) if node_id is None or node.node_id==node_id]
     if len(matching)!=1:
         raise RuntimeGuardError('EVENT_REGISTRY_BINDING_NOT_UNIQUE')
     return matching[0]
 
 
 def definition(workflow):
-    nodes = [vars(n) | {'script_sha256':sha256((Path(__file__).parent/'nodes'/(_MODULES[n.node_id]+'.py')).read_bytes()).hexdigest()} for n in flow(workflow)]
-    return {'registry_id': 'iris.event-runtime.v1','workflow_id':workflow,'nodes':nodes,'registry_sha256':sha(nodes)}
+    nodes = [vars(n) | {'script_sha256':sha256((Path(__file__).parent/'nodes'/(('verify_join' if n.node_id=='iris.verify' and n.version=='2.0.0' else _MODULES[n.node_id])+'.py')).read_bytes()).hexdigest()} for n in flow(workflow)]
+    result={'registry_id': 'iris.event-runtime.v1','workflow_id':workflow,'nodes':nodes}
+    if workflow in JOINS:
+        result['joins']=[JOINS[workflow]]
+        result['registry_sha256']=sha({'nodes':nodes,'joins':result['joins']})
+    else: result['registry_sha256']=sha(nodes)
+    return result

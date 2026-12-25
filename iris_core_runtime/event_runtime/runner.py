@@ -4,7 +4,7 @@ import secrets
 from . import registry
 from .contracts import identity, payload, sha, encode
 from .logbook import Logbook
-from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback
+from .nodes import intake, source_read, model_analyze, verify, record, deliver, loopback, provenance, verify_join
 from ..errors import RuntimeGuardError
 
 LOCAL={'iris.intake':intake.run,'iris.verify':verify.run,'iris.record':record.run,'iris.deliver':deliver.run,'iris.loopback':loopback.run}
@@ -53,19 +53,39 @@ class Runner:
     def _drive(self,c,s):
         flow=registry.flow(s['workflow_id'])
         while s['status']=='READY':
-            node=registry.binding(s['workflow_id'],s['event_type'])
             try:
+                join=registry.JOINS.get(s['workflow_id'])
+                if join and s['event_type']=='iris.model.result':
+                    if set(s.get('branch_results',{}))!={'iris.provenance.recorded'}:
+                        raise RuntimeGuardError('EVENT_JOIN_INPUT_MISSING')
+                    branch=s.pop('branch_results')['iris.provenance.recorded']
+                    s['data']={'candidate':s['data'],'provenance':branch}
+                    s['event_type']=join['output_event']
+                    self._persist(c,s,'EVENT_JOIN_READY',{'join_id':join['join_id'],'required_events':join['required_events'],'output_sha256':sha(s['data'])})
+                subscribers=registry.subscriptions(s['workflow_id'],s['event_type'])
+                if join and len(subscribers)>1:
+                    local=[n for n in subscribers if n.node_id=='iris.provenance']
+                    hosts=[n for n in subscribers if n.mode=='host_model']
+                    if len(local)!=1 or len(hosts)!=1: raise RuntimeGuardError('EVENT_FANOUT_BINDING_INVALID')
+                    branch=s.setdefault('branch_results',{})
+                    if local[0].output_event not in branch:
+                        output=payload(provenance.run(s['data']))
+                        branch[local[0].output_event]=output;s['index']+=1
+                        self._persist(c,s,'NODE_COMPLETED',{'node_id':local[0].node_id,'node_version':local[0].version,'output_sha256':sha(output),'output_event':local[0].output_event})
+                    node=hosts[0]
+                else:
+                    node=registry.binding(s['workflow_id'],s['event_type'])
                 if node.mode!='local':
                     specific=source_read.request(s['data'],self.scope_id) if node.mode=='host_tool' else model_analyze.request(s['data'])
                     req={'request_id':secrets.token_hex(16),'scope_id':self.scope_id,'job_id':self.job_id,'payload_id':s['payload_id'],'node_id':node.node_id,'node_version':node.version,'input_sha256':sha(specific),'request':specific}
                     s.update(status='WAITING_HOST',next_action='SUBMIT_HOST_RECEIPT',host_request=req)
                     self._persist(c,s,'HOST_REQUESTED',{'node_id':node.node_id,'request_id':req['request_id'],'input_sha256':req['input_sha256']})
                     break
-                output=payload(LOCAL[node.node_id](s['data']))
+                output=payload(verify_join.run_join(s['data']) if node.node_id=='iris.verify' and node.version=='2.0.0' else LOCAL[node.node_id](s['data']))
                 self._transition(c,s,node,output)
             except RuntimeGuardError as e:
                 s.update(status='RECOVERY_REQUIRED',error=str(e),next_action='RECONCILE_CHECKPOINT')
-                self._persist(c,s,'NODE_RECOVERY_REQUIRED',{'node_id':node.node_id,'error':str(e)})
+                self._persist(c,s,'NODE_RECOVERY_REQUIRED',{'node_id':node.node_id if 'node' in locals() else None,'error':str(e)})
         return self._public(c,s)
     def _transition(self,c,s,node,output):
         s['data']=output; s['index']+=1; s['event_type']=node.output_event
@@ -98,7 +118,7 @@ class Runner:
             if r['output_sha256']!=sha(output) or r['outcome'] not in ('ok','error'):
                 raise RuntimeGuardError('EVENT_HOST_RECEIPT_HASH_OR_OUTCOME_INVALID')
             c.execute('INSERT INTO receipts VALUES (?,?)',(rid,encode(r)))
-            s.pop('host_request'); node=registry.binding(s['workflow_id'],s['event_type'])
+            s.pop('host_request'); node=registry.binding(s['workflow_id'],s['event_type'],request['node_id'])
             s['status']='READY'
             self._persist(c,s,'HOST_RECEIPT_ACCEPTED',{'request_id':rid,'output_sha256':r['output_sha256'],'receipt_sha256':sha(r),'attestation':'AUTHENTICATED_HOST_REPORTED','outcome':r['outcome']})
             try:

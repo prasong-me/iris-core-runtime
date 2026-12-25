@@ -3,6 +3,7 @@ import os
 from .contracts import identity, payload, sha
 from .registry import definition, WORKFLOWS
 from .runner import Runner
+from . import queue_bridge
 from ..errors import RuntimeGuardError, DuplicateEvidenceError
 from ..storage import get_ledger, storage_backend_name
 
@@ -40,8 +41,20 @@ def advance(ctx,args):
 
 
 def receipt(ctx,args):
-    _verify_args(args,('job_id','receipt'),('scope_id',)); return _runner(ctx,args).receipt(args['receipt'])
+    _verify_args(args,('job_id','receipt'),('scope_id',)); runner=_runner(ctx,args); result=runner.receipt(args['receipt'])
+    if queue_bridge.enabled() and result['status'] in ('COMPLETE','RECOVERY_REQUIRED'):
+        try: result['queue_wake_requested']=queue_bridge.wake_existing(runner.scope_id,runner.job_id)
+        except Exception as exc: result['queue_wake_status']='RECOVERY_REQUIRED:'+type(exc).__name__
+    return result
 
+
+def enqueue(ctx,args):
+    _verify_args(args,('job_id','workflow_id','command'),('scope_id',))
+    runner=_runner(ctx,args)
+    # The worker and host must point to the very same durable scope directory.
+    if queue_bridge.scope_workspace(runner.scope_id).resolve()!=ctx.resolve_scope(runner.scope_id).resolve():
+        raise RuntimeGuardError('EVENT_QUEUE_WORKSPACE_MISMATCH')
+    return queue_bridge.enqueue(runner.scope_id,runner.job_id,args['workflow_id'],args['command'])
 
 def registry_read(ctx,args):
     _verify_args(args,('workflow_id',)); return definition(args['workflow_id'])
@@ -87,6 +100,7 @@ def specs():
     receipt_fields.update(output={'type':'object'},outcome={'type':'string','enum':['ok','error']})
     return [
         ToolSpec('iris_event_registry','Read an explicitly registered event workflow and node identities.',schema(['workflow_id'],{'workflow_id':workflow}),registry_read),
+        ToolSpec('iris_event_enqueue','Enqueue a registered workflow in the existing autonomous queue (requires explicit queue gate).',schema(['job_id','workflow_id','command'],{**common,'workflow_id':workflow,'command':{'type':'string','minLength':1,'maxLength':20000}}),enqueue),
         ToolSpec('iris_event_start','Submit a user command as an event. Returns pending host request or verified-format artifact; never calls a model API.',schema(['job_id','workflow_id','command'],{**common,'workflow_id':workflow,'command':{'type':'string','minLength':1,'maxLength':20000}}),start),
         ToolSpec('iris_event_status','Read same-job checkpoint and logbook verification.',schema(['job_id'],common),status),
         ToolSpec('iris_event_advance','Continue registered nodes from existing checkpoint; does not replay host tools.',schema(['job_id'],common),advance),

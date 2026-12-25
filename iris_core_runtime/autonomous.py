@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 from .errors import RuntimeGuardError
 from .news import collect_news
 from .storage import PostgresEvidenceLedger
+from .event_runtime import queue_bridge
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS iris_autonomous_jobs (
@@ -88,14 +89,15 @@ class AutonomousWorker:
         with self.connect() as conn:
             conn.execute(SCHEMA)
             conn.execute(RECOVERY_MIGRATION)
+            if queue_bridge.enabled(): queue_bridge.require_gate(conn)
             conn.execute(
                 """UPDATE iris_autonomous_jobs
                    SET status='recovery_pending',
                        locked_by=NULL,
                        locked_at=NULL,
                        last_error=COALESCE(last_error, 'WORKER_LEASE_EXPIRED')
-                   WHERE status='running'
-                     AND locked_at < NOW()-INTERVAL '10 minutes'"""
+                   WHERE status='running' AND scope_id=%s
+                     AND locked_at < NOW()-INTERVAL '10 minutes'""", (self.scope_id,)
             )
             conn.commit()
 
@@ -133,7 +135,8 @@ class AutonomousWorker:
                 """WITH candidate AS (
                        SELECT id, status
                        FROM iris_autonomous_jobs
-                       WHERE status IN ('queued', 'recovery_pending')
+                       WHERE scope_id=%s AND job_type=ANY(%s)
+                         AND status IN ('queued', 'recovery_pending')
                          AND run_at <= NOW()
                        ORDER BY run_at, id
                        FOR UPDATE SKIP LOCKED
@@ -150,12 +153,14 @@ class AutonomousWorker:
                    FROM candidate
                    WHERE job.id=candidate.id
                    RETURNING job.*""",
-                (self.worker_id,),
+                (self.scope_id, ['news_collect','ledger_verify'] + ([queue_bridge.JOB_TYPE] if queue_bridge.enabled() else []), self.worker_id),
             ).fetchone()
             conn.commit()
             return row
 
     def execute(self, job: dict[str, Any]):
+        if job["job_type"] == queue_bridge.JOB_TYPE:
+            return queue_bridge.execute(job)
         if job["job_type"] == "news_collect":
             return collect_news(
                 Path("/tmp/iris-autonomous"),
@@ -205,6 +210,17 @@ class AutonomousWorker:
                 )
             conn.commit()
 
+    def hold_event(self, job, reason):
+        if reason not in ('WAITING_HOST','RECOVERY_REQUIRED'):
+            raise RuntimeGuardError('EVENT_QUEUE_HOLD_REASON_INVALID')
+        with self.connect() as conn:
+            updated=conn.execute("""UPDATE iris_autonomous_jobs SET status='recovery_pending',run_at='infinity',
+                    locked_by=NULL,locked_at=NULL,last_error=%s
+                    WHERE id=%s AND locked_by=%s AND scope_id=%s AND job_type=%s""",
+                    (reason,job['id'],self.worker_id,job['scope_id'],queue_bridge.JOB_TYPE)).rowcount
+            if updated!=1:raise RuntimeGuardError('EVENT_QUEUE_WORKER_LEASE_LOST')
+            conn.commit()
+
     def tick(self, max_jobs: int = 5):
         self.initialize()
         scheduled = self.schedule_recurring()
@@ -215,7 +231,13 @@ class AutonomousWorker:
                 break
             try:
                 result = self.execute(job)
-                if isinstance(result, dict) and result.get("status") == "recovery_pending":
+                if job['job_type']==queue_bridge.JOB_TYPE and result.get('status') in ('WAITING_HOST','RECOVERY_REQUIRED'):
+                    self.hold_event(job,result['status'])
+                    if result['status']=='WAITING_HOST':
+                        try: queue_bridge.reconcile_hold(job)
+                        except Exception: result['queue_wake_status']='RECOVERY_REQUIRED'
+                    completed.append({'status':result['status'],'job_id':job['id'],'job_type':job['job_type'],'result':result})
+                elif isinstance(result, dict) and result.get("status") == "recovery_pending":
                     message = "RECOVERY_REQUIRED: " + json.dumps(
                         result.get("recovery") or {},
                         ensure_ascii=False,
@@ -245,7 +267,7 @@ class AutonomousWorker:
                         }
                     )
             except Exception as exc:
-                message = f"{type(exc).__name__}: {exc}"
+                message = f"EVENT_QUEUE_ERROR:{type(exc).__name__}" if job.get("job_type")==queue_bridge.JOB_TYPE else f"{type(exc).__name__}: {exc}"
                 next_status = recovery_status_for_failure(
                     int(job["attempts"]), int(job["max_attempts"])
                 )
@@ -259,7 +281,7 @@ class AutonomousWorker:
                     }
                 )
         has_recovery = any(
-            item["status"] in {"recovery_pending", "recovery_failed"}
+            item["status"] in {"recovery_pending", "recovery_failed", "RECOVERY_REQUIRED"}
             for item in completed
         )
         return {

@@ -148,3 +148,54 @@ def test_existing_ledger_persist_readback(monkeypatch,tmp_path):
     assert one==two and one['status']=='PERSISTED_READBACK_VERIFIED'
     assert get_ledger(tmp_path/'default','default').verify()['entries']==1
     assert one['evidence']['payload']['semantic_verified'] is False
+
+
+def test_registered_fanout_join_provenance_before_model(tmp_path):
+    runner=run(tmp_path); start=runner.start('runtime-state-analysis.v2','Read state')
+    state={'scope_id':'default','ledger':{'valid':True,'head':'abc'},'entries':[]}
+    model=runner.receipt(make_receipt(start['host_request'],state))
+    assert model['status']=='WAITING_HOST' and model['host_request']['node_id']=='iris.model.analyze'
+    with sqlite3.connect(runner.book.path) as c:
+        events=[json.loads(row[0]) for row in c.execute('SELECT body FROM events ORDER BY seq')]
+    assert any(e['detail'].get('output_event')=='iris.provenance.recorded' for e in events)
+    assert not any(e['type']=='EVENT_JOIN_READY' for e in events)
+    resumed=run(tmp_path)
+    final=resumed.receipt(make_receipt(model['host_request'],{'answer':'fixture','evidence_refs':[]}))
+    assert final['status']=='COMPLETE'
+    assert final['result']['artifact']['source_provenance']['source_sha256']==sha(state)
+    with sqlite3.connect(runner.book.path) as c:
+        events=[json.loads(row[0]) for row in c.execute('SELECT body FROM events ORDER BY seq')]
+    assert sum(e['type']=='EVENT_JOIN_READY' for e in events)==1
+    assert final['result']['artifact']['semantic_verified'] is False
+
+
+def test_queue_worker_waiting_host_not_success(monkeypatch):
+    from iris_core_runtime.autonomous import AutonomousWorker
+    from iris_core_runtime.event_runtime import queue_bridge
+    worker=AutonomousWorker('fixture-not-used')
+    job={'id':1,'job_type':queue_bridge.JOB_TYPE,'attempts':1,'max_attempts':3,'scope_id':'default'}
+    monkeypatch.setattr(worker,'initialize',lambda:None);monkeypatch.setattr(worker,'schedule_recurring',lambda:0)
+    monkeypatch.setattr(worker,'claim',lambda:job);monkeypatch.setattr(worker,'execute',lambda _: {'status':'WAITING_HOST'})
+    calls=[];monkeypatch.setattr(worker,'hold_event',lambda j,reason:calls.append((j['id'],reason)))
+    monkeypatch.setattr(queue_bridge,'reconcile_hold',lambda _:None)
+    monkeypatch.setattr(worker,'finish',lambda *_:pytest.fail('Waiting host must not be marked succeeded'))
+    result=worker.tick(max_jobs=1); assert calls==[(1,'WAITING_HOST')] and result['jobs'][0]['status']=='WAITING_HOST'
+
+
+def test_queue_bridge_migration_isolation_and_job_key():
+    from pathlib import Path
+    from iris_core_runtime.event_runtime import queue_bridge
+    migration=Path('supabase/migrations/20261225094600_iris_event_queue_isolation.sql').read_text()
+    assert queue_bridge.GATE_MARKER in migration and "job_type in ('news_collect','ledger_verify')" in migration
+    assert queue_bridge.job_key('default','job') != queue_bridge.job_key('other','job')
+    assert queue_bridge.job_key('default','job') == queue_bridge.job_key('default','job')
+
+
+def test_existing_queue_requires_real_migration_marker():
+    from iris_core_runtime.event_runtime.queue_bridge import require_gate,GATE_MARKER
+    class Fake:
+        def __init__(self,definition):self.definition=definition
+        def execute(self,*args):return self
+        def fetchone(self):return {'definition':self.definition}
+    with pytest.raises(RuntimeGuardError,match='EDGE_ISOLATION'):require_gate(Fake('unmodified'))
+    require_gate(Fake(GATE_MARKER+' job_type'))

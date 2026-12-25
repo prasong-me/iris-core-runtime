@@ -330,7 +330,10 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             try:
                 result = spec.handler(tool_context, params.get("arguments") or {})
             except Exception as exc:
-                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": f"{type(exc).__name__}: {exc}"}}, headers={"Mcp-Session-Id": sid})
+                message = f"{type(exc).__name__}: {exc}"
+                if spec.name.startswith("iris_event_") and not isinstance(exc, RuntimeGuardError):
+                    message = f"EVENT_RUNTIME_ERROR:{type(exc).__name__}"
+                return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": message}}, headers={"Mcp-Session-Id": sid})
             return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}]}}, headers={"Mcp-Session-Id": sid})
         return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}, headers={"Mcp-Session-Id": sid})
 

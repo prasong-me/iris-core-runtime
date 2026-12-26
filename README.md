@@ -144,3 +144,16 @@ Optional autonomous dispatch:
 - `IRIS_ROUTES`, `IRIS_PRIMARY_ROUTE`, and `IRIS_SECONDARY_ROUTE` — server-owned route definitions. Dispatch remains blocked until both routes are configured.
 
 Never place secret values in source control, deployment manifests, logs, or chat. The current platform-specific presence/absence of these keys is tracked in `docs/PLATFORM-INTEGRATION-CHECKLIST.md`.
+
+## Continuity Kernel integration
+
+The seven-layer Continuity Kernel is integrated as a namespaced application in the same FastAPI host:
+
+- CK status and tool catalog: `/continuity/health` and `/continuity/tools`.
+- CK MCP endpoint: `/continuity/mcp`.
+- Existing IRIS routes, `/mcp`, and the IRIS tool catalog remain unchanged.
+- CK uses the existing IRIS server-owned tool handlers through explicit adapters and keeps its own append-only checkpoint chain under the runtime workspace.
+- Mutating capabilities are disabled by default (`CK_MUTATIONS_ENABLED=false`) and also require per-request authorization. The current independent-verifier adapter is intentionally unconfigured, so CK does not claim `COMPLETED_VERIFIED`.
+
+See [docs/CONTINUITY-KERNEL-INTEGRATION.md](docs/CONTINUITY-KERNEL-INTEGRATION.md) for the integration boundary and current limitations.
+

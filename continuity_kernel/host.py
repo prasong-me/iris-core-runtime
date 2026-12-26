@@ -7,6 +7,7 @@ from typing import Any
 from .contracts import ActionResult, ContextSnapshot, ToolDescriptor, VerificationResult, WorkItem
 from .orchestrator import ContinuityKernel
 from .state import CheckpointLedger
+from iris_core_runtime.security import jailed_path
 
 
 MUTATING_TOOLS = {
@@ -108,7 +109,7 @@ class IndependentVerifierUnavailable:
 
 
 def build_kernel(tool_context, catalog, workspace: Path) -> ContinuityKernel:
-    state_root = workspace.resolve() / "continuity-kernel"
+    state_root = jailed_path(workspace, "continuity-kernel")
     state_root.mkdir(parents=True, exist_ok=True)
     return ContinuityKernel(
         context_provider=IRISContextProvider(tool_context, catalog),

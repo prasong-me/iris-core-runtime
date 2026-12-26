@@ -51,6 +51,7 @@ class OpenAIRunRequest(BaseModel):
     input: str = Field(min_length=1, max_length=20000)
     allow_dispatch: bool = False
     max_turns: int = Field(default=8, ge=1, le=12)
+    max_dispatch_calls: int = Field(default=4, ge=0, le=8)
 
 
 class CommandRequest(BaseModel):
@@ -212,8 +213,10 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 user_input=request.input,
                 workspace=scoped_workspace,
                 tool_context=tool_context,
+                tool_catalog=tool_catalog,
                 allow_dispatch=request.allow_dispatch,
                 max_turns=request.max_turns,
+                max_dispatch_calls=request.max_dispatch_calls,
             )
         except RuntimeGuardError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc

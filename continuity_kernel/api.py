@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -75,7 +76,7 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             "independent_verifier": "NOT_CONFIGURED",
             "mutation_policy": (
                 "ENABLED_WITH_PER_REQUEST_APPROVAL"
-                if __import__("os").getenv("CK_MUTATIONS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+                if os.getenv("CK_MUTATIONS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
                 else "DISABLED"
             ),
             "registered_iris_tools": sorted(iris_catalog.keys()),

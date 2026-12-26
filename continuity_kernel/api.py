@@ -30,7 +30,7 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             },
             {
                 "name": "ck_run",
-                "description": "Run one registered IRIS capability through the seven-layer Continuity Kernel. Mutating capabilities require authorized=true from an explicit user approval.",
+                "description": "Run one registered IRIS capability through the seven-layer Continuity Kernel. Mutating capabilities require authorized=true and the server-side CK_MUTATIONS_ENABLED policy.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -73,6 +73,11 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             "checkpoint_count": checkpoint_count,
             "checkpoint_error": chain_error,
             "independent_verifier": "NOT_CONFIGURED",
+            "mutation_policy": (
+                "ENABLED_WITH_PER_REQUEST_APPROVAL"
+                if __import__("os").getenv("CK_MUTATIONS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+                else "DISABLED"
+            ),
             "registered_iris_tools": sorted(iris_catalog.keys()),
         }
 

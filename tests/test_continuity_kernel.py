@@ -83,7 +83,7 @@ def test_ck_read_capability_runs_but_never_claims_independent_verification(monke
 def test_ck_checkpoint_chain_detects_tampering(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
     monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
-    client = TestClient(create_app(tmp_path))
+    client = TestClient(create_app(tmp_path), raise_server_exceptions=False)
     headers = {"Authorization": "Bearer test-secret"}
     run = client.post(
         "/continuity/mcp",

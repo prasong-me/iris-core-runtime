@@ -11,9 +11,15 @@ The existing OpenAI Agents SDK owns the model/tool loop. The Shell Runtime recor
 5. Shell event logs are isolated by scope workspace and session ID. The existing IRIS evidence ledger receives lifecycle records and final run evidence.
 6. Tool errors are returned as tool results so independent work may continue where possible. Event logging failures are reported as warnings and do not abort the agent loop.
 
+## Agent-callable Shell adapter
+
+The Agent receives a `ck_shell_run` FunctionTool. Its schema accepts only a `command_id` from the server-owned enum. The server pins the working directory to the request's resolved scope workspace, derives a unique run ID from the request evidence ID, and caps Shell calls per Agent run (default 4, maximum 8). The command output is returned to the same Agent run, so it can inspect the result and decide what to do next.
+
+The Shell adapter never accepts arbitrary command strings, user-provided arguments, executable paths, or working-directory paths. Command execution has a 120-second timeout and returns a bounded output excerpt plus an output hash.
+
 ## Shell command runner
 
-`continuity-agent-runtime.sh` now exposes `run COMMAND_ID [RUN_ID]` and `commands` in addition to event recording. The runner executes only fixed command IDs with fixed argument vectors. It does not accept arbitrary command strings, shell fragments, or user-provided argv.
+`continuity-agent-runtime.sh` exposes `run COMMAND_ID [RUN_ID]` and `commands` in addition to event recording. The runner executes only fixed command IDs with fixed argument vectors.
 
 Allowed command IDs:
 

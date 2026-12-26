@@ -4,8 +4,10 @@ import asyncio, hashlib, json, os, subprocess
 from pathlib import Path
 from typing import Any
 
+SHELL_COMMANDS = {"tests", "compile", "git-status", "git-diff-check"}
+
 class ShellEventRuntime:
-    """Persist observable events per scope/session without pausing the model."""
+    """Persist observable events and execute only fixed Shell command IDs."""
     def __init__(self, workspace: Path, scope_id: str, session_id: str, ledger=None):
         self.workspace=Path(workspace).resolve(); self.scope_id=scope_id; self.session_id=session_id
         self.ledger=ledger
@@ -32,6 +34,44 @@ class ShellEventRuntime:
 
     async def emit_async(self,event,status,details=None):
         await asyncio.to_thread(self.emit,event,status,details)
+
+    def run_command(self, command_id: str, run_id: str) -> dict[str, Any]:
+        if command_id not in SHELL_COMMANDS:
+            return {"status":"BLOCKED_COMMAND","command_id":command_id}
+        env=os.environ.copy()
+        env["CK_HOME"]=str(self.workspace/"continuity-kernel"/"agent-events")
+        env["CK_SESSION"]=self.session_id
+        env["CK_WORKSPACE"]=str(self.workspace)
+        try:
+            completed=subprocess.run(
+                ["sh",str(self.script),"run",command_id,run_id],
+                cwd=str(self.workspace),env=env,capture_output=True,text=True,
+                timeout=120,check=False,
+            )
+            output=(completed.stdout or "") + (completed.stderr or "")
+            output=output[-6000:]
+            return {
+                "status":"SUCCESS" if completed.returncode==0 else "FAILED",
+                "command_id":command_id,"run_id":run_id,
+                "exit_code":completed.returncode,
+                "output":output,
+                "output_sha256":hashlib.sha256(output.encode("utf-8")).hexdigest(),
+            }
+        except subprocess.TimeoutExpired as exc:
+            output=(exc.stdout or b"") + (exc.stderr or b"")
+            if isinstance(output,bytes): output=output.decode("utf-8",errors="replace")
+            output=str(output)[-6000:]
+            return {
+                "status":"TIMEOUT","command_id":command_id,"run_id":run_id,
+                "timeout_seconds":120,"output":output,
+                "output_sha256":hashlib.sha256(output.encode("utf-8")).hexdigest(),
+            }
+        except Exception as exc:
+            return {"status":"ERROR","command_id":command_id,"run_id":run_id,
+                "error":f"{type(exc).__name__}: {exc}"}
+
+    async def run_command_async(self,command_id,run_id):
+        return await asyncio.to_thread(self.run_command,command_id,run_id)
 
 class AgentLifecycleHooks:
     """RunHooks observer. Records lifecycle boundaries, never private reasoning."""

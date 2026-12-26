@@ -57,6 +57,30 @@ def test_ck_run_blocks_mutation_without_explicit_authorization(monkeypatch, tmp_
     assert result["action_result"]["status"] == "BLOCKED_PERMISSION"
 
 
+def test_ck_request_flag_cannot_override_disabled_server_mutation_policy(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    monkeypatch.delenv("CK_MUTATIONS_ENABLED", raising=False)
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/continuity/mcp",
+        headers={"Authorization": "Bearer test-secret"},
+        json={
+            "jsonrpc": "2.0", "id": 11, "method": "tools/call",
+            "params": {"name": "ck_run", "arguments": {
+                "instruction": "Save a summary", "tool_name": "iris_summary_save",
+                "authorized": True,
+                "arguments": {"scope_id": "default", "window_id": "ck-disabled", "summary_text": "must not save"},
+            }},
+        },
+    )
+    assert response.status_code == 200
+    import json
+    result = json.loads(response.json()["result"]["content"][0]["text"])
+    assert result["status"] == "BLOCKED_PERMISSION"
+    assert "CK_MUTATIONS_DISABLED_BY_SERVER_POLICY" in result["action_result"]["error"]
+
+
 def test_ck_read_capability_runs_but_never_claims_independent_verification(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
     monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")

@@ -1,6 +1,7 @@
 """Adapters that let Continuity Kernel coordinate the existing IRIS tool catalog."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,12 @@ class IRISContextProvider:
                 "available_tool_count": len(self.catalog),
             },
             dependencies=("iris_core_runtime.tools", "iris_core_runtime.security"),
-            permissions=("iris:read", "iris:write") if work_item.authorized else ("iris:read",),
+            permissions=(
+                ("iris:read", "iris:write")
+                if work_item.authorized is True
+                and os.getenv("CK_MUTATIONS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+                else ("iris:read",)
+            ),
             unknowns=("Independent verification adapter is not configured.",),
             evidence=[{
                 "class": "SOURCE_VERIFIED",
@@ -70,6 +76,14 @@ class IRISToolExecutor:
         self.catalog = catalog
 
     def execute(self, tool: ToolDescriptor, work_item: WorkItem) -> ActionResult:
+        if tool.mutating and os.getenv("CK_MUTATIONS_ENABLED", "false").strip().lower() not in {"1", "true", "yes", "on"}:
+            return ActionResult(
+                status="BLOCKED_PERMISSION",
+                tool_name=tool.name,
+                target=work_item.target,
+                operation=work_item.operation,
+                error="CK_MUTATIONS_DISABLED_BY_SERVER_POLICY",
+            )
         spec = self.catalog.get(tool.name)
         if spec is None:
             return ActionResult(status="BLOCKED_TOOL_UNAVAILABLE", error="IRIS_TOOL_NOT_FOUND")

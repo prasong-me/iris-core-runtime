@@ -1,0 +1,119 @@
+"""Adapters that let Continuity Kernel coordinate the existing IRIS tool catalog."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from .contracts import ActionResult, ContextSnapshot, ToolDescriptor, VerificationResult, WorkItem
+from .orchestrator import ContinuityKernel
+from .state import CheckpointLedger
+
+
+MUTATING_TOOLS = {
+    "iris_dispatch",
+    "iris_summary_save",
+    "iris_behavior_record",
+    "iris_news_collect",
+    "resume_save",
+    "resume_continue",
+}
+
+
+class IRISContextProvider:
+    def __init__(self, tool_context, catalog):
+        self.tool_context = tool_context
+        self.catalog = catalog
+
+    def inspect(self, work_item: WorkItem) -> ContextSnapshot:
+        workspace = self.tool_context.resolve_scope(work_item.scope_id)
+        return ContextSnapshot(
+            source="iris_core_runtime.ToolContext + server-owned ToolSpec catalog",
+            state={
+                "scope_id": work_item.scope_id,
+                "workspace_resolved": str(workspace),
+                "available_tool_count": len(self.catalog),
+            },
+            dependencies=("iris_core_runtime.tools", "iris_core_runtime.security"),
+            permissions=("iris:read", "iris:write") if work_item.authorized else ("iris:read",),
+            unknowns=("Independent verification adapter is not configured.",),
+            evidence=[{
+                "class": "SOURCE_VERIFIED",
+                "source": "iris_core_runtime.tools.build_catalog",
+                "detail": "Tool catalog was supplied by the existing IRIS runtime.",
+            }],
+        )
+
+
+class IRISToolRegistry:
+    def __init__(self, catalog):
+        self.catalog = catalog
+
+    def discover(self, work_item: WorkItem, context: ContextSnapshot):
+        spec = self.catalog.get(work_item.requested_tool)
+        if spec is None:
+            return ()
+        mutating = spec.name in MUTATING_TOOLS
+        return (ToolDescriptor(
+            name=spec.name,
+            description=spec.description,
+            operations=("call",),
+            mutating=mutating,
+            required_permission="iris:write" if mutating else "iris:read",
+            target_types=("iris-tool",),
+        ),)
+
+
+class IRISToolExecutor:
+    def __init__(self, tool_context, catalog):
+        self.tool_context = tool_context
+        self.catalog = catalog
+
+    def execute(self, tool: ToolDescriptor, work_item: WorkItem) -> ActionResult:
+        spec = self.catalog.get(tool.name)
+        if spec is None:
+            return ActionResult(status="BLOCKED_TOOL_UNAVAILABLE", error="IRIS_TOOL_NOT_FOUND")
+        try:
+            data = spec.handler(self.tool_context, dict(work_item.arguments))
+            return ActionResult(
+                status="SUCCESS",
+                tool_name=tool.name,
+                target=work_item.target,
+                operation=work_item.operation,
+                data=data,
+                evidence=[{
+                    "class": "OBSERVED",
+                    "source": "IRISToolExecutor -> ToolSpec.handler",
+                    "detail": "The registered IRIS handler returned without raising an exception.",
+                }],
+            )
+        except Exception as exc:
+            return ActionResult(
+                status="FAILED",
+                tool_name=tool.name,
+                target=work_item.target,
+                operation=work_item.operation,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+
+
+class IndependentVerifierUnavailable:
+    """Fail closed until a separate verifier service/person is connected."""
+    def verify(self, work_item: WorkItem, action: ActionResult, context: ContextSnapshot):
+        return VerificationResult(
+            status="NOT_CONFIGURED",
+            verified=False,
+            independent=False,
+            limitations=["No separate independent verification service is connected; execution is not marked verified."],
+        )
+
+
+def build_kernel(tool_context, catalog, workspace: Path) -> ContinuityKernel:
+    state_root = workspace.resolve() / "continuity-kernel"
+    state_root.mkdir(parents=True, exist_ok=True)
+    return ContinuityKernel(
+        context_provider=IRISContextProvider(tool_context, catalog),
+        tool_registry=IRISToolRegistry(catalog),
+        executor=IRISToolExecutor(tool_context, catalog),
+        verifier=IndependentVerifierUnavailable(),
+        state_store=CheckpointLedger(state_root),
+    )

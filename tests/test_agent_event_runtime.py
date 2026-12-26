@@ -20,10 +20,11 @@ def test_agents_sdk_runtime_contract():
     assert "hooks" in inspect.signature(Runner.run).parameters
     class HookProbe(RunHooks):
         async def on_tool_start(self, context, agent, tool): pass
+    async def noop(_ctx, _args): return "ok"
     tool = FunctionTool(
         name="probe", description="SDK contract probe",
         params_json_schema={"type": "object", "properties": {}},
-        on_invoke_tool=lambda _ctx, _args: None, strict_json_schema=False,
+        on_invoke_tool=noop, strict_json_schema=False,
     )
     assert tool.name == "probe"
     assert HookProbe is not None

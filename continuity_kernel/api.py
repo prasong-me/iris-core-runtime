@@ -75,7 +75,7 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             "checkpoint_error": chain_error,
             "independent_verifier": "NOT_CONFIGURED",
             "mutation_policy": (
-                "ENABLED_WITH_PER_REQUEST_APPROVAL"
+                "ENABLED_WITH_REQUEST_FLAG_ONLY"
                 if os.getenv("CK_MUTATIONS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
                 else "DISABLED"
             ),

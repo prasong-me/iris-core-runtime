@@ -97,16 +97,16 @@ async def execute_openai_agent(
     shell_limit = max(0, min(int(max_shell_calls), 8))
     if shell_limit:
         async def invoke_shell(_ctx, raw_arguments: str):
-            if shell_state["calls"] >= shell_limit:
-                return json.dumps({"status":"blocked","error":"SHELL_CALL_LIMIT_REACHED","limit":shell_limit})
-            shell_state["calls"] += 1
-            call_number = shell_state["calls"]
             try:
                 arguments = json.loads(raw_arguments or "{}")
                 command_id = arguments.get("command_id") if isinstance(arguments, dict) else None
                 if command_id not in SHELL_COMMANDS:
                     return json.dumps({"status":"blocked","error":"SHELL_COMMAND_NOT_ALLOWLISTED",
                         "allowed_commands":sorted(SHELL_COMMANDS)})
+                if shell_state["calls"] >= shell_limit:
+                    return json.dumps({"status":"blocked","error":"SHELL_CALL_LIMIT_REACHED","limit":shell_limit})
+                shell_state["calls"] += 1
+                call_number = shell_state["calls"]
                 run_id = "shell-" + hashlib.sha256(f"{evidence_id}:{call_number}".encode()).hexdigest()[:24]
                 result = await recorder.run_command_async(command_id, run_id)
                 await recorder.emit_async("shell_command_result","OBSERVED",{
@@ -115,7 +115,7 @@ async def execute_openai_agent(
                     "output_sha256":result.get("output_sha256")})
                 return json.dumps({"shell_call":call_number,**result},ensure_ascii=False,default=str)
             except Exception as exc:
-                return json.dumps({"status":"error","shell_call":call_number,
+                return json.dumps({"status":"error","shell_call":shell_state["calls"],
                     "error":f"{type(exc).__name__}: {exc}"},ensure_ascii=False)
         agent_tools.append(FunctionTool(
             name="ck_shell_run",

@@ -332,6 +332,12 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}]}}, headers={"Mcp-Session-Id": sid})
         return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}, headers={"Mcp-Session-Id": sid})
 
+    if os.getenv("CONTINUITY_KERNEL_ENABLED", "true").strip().lower() not in {"0", "false", "off", "no"}:
+        from continuity_kernel.api import create_continuity_app
+
+        continuity_app = create_continuity_app(tool_context, tool_catalog, oauth_store, runtime_workspace)
+        app.mount("/continuity", continuity_app, name="continuity-kernel")
+
     if console_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")
 

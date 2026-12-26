@@ -53,7 +53,7 @@ def test_agent_can_call_bounded_shell_tool_and_receives_results(monkeypatch, tmp
     async def fake_runner_run(agent, user_input, *, max_turns, run_config, hooks):
         tool = next(item for item in agent.tools if item.name == "ck_shell_run")
         outputs = []
-        for index, command_id in enumerate(("git-status", "arbitrary-shell", "compile")):
+        for index, command_id in enumerate(("git-status", "arbitrary-shell", "compile", "tests")):
             raw = json.dumps({"command_id": command_id})
             context = SimpleNamespace(tool_call_id=f"shell-call-{index}", tool_arguments=raw)
             await hooks.on_tool_start(context, agent, tool)
@@ -95,9 +95,10 @@ def test_agent_can_call_bounded_shell_tool_and_receives_results(monkeypatch, tmp
     assert all(item[2] == "scope-a" for item in executed)
     assert all(item[3] == str(tmp_path.resolve()) for item in executed)
     assert result["shell_calls"] == 2
-    assert result["tool_calls_observed"] == 3
+    assert result["tool_calls_observed"] == 4
     outputs = json.loads(result["final_output"])
     assert outputs[0]["status"] == "SUCCESS"
     assert outputs[1]["error"] == "SHELL_COMMAND_NOT_ALLOWLISTED"
     assert outputs[2]["status"] == "SUCCESS"
+    assert outputs[3]["error"] == "SHELL_CALL_LIMIT_REACHED"
     assert result["evidence_read_back"] is True

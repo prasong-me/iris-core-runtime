@@ -78,7 +78,7 @@ def test_ck_request_flag_cannot_override_disabled_server_mutation_policy(monkeyp
     import json
     result = json.loads(response.json()["result"]["content"][0]["text"])
     assert result["status"] == "BLOCKED_PERMISSION"
-    assert "CK_MUTATIONS_DISABLED_BY_SERVER_POLICY" in result["action_result"]["error"]
+    assert "iris:write" in result["action_result"]["error"]
 
 
 def test_ck_read_capability_runs_but_never_claims_independent_verification(monkeypatch, tmp_path):

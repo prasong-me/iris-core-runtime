@@ -54,15 +54,24 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
         ]
 
     def status_payload():
-        state = CheckpointLedger(workspace.resolve() / "continuity-kernel").read_recent(1)
+        try:
+            state = CheckpointLedger(workspace.resolve() / "continuity-kernel").read_recent(1)
+            chain_valid = state["valid"]
+            checkpoint_count = state["count"]
+            chain_error = None
+        except (ValueError, json.JSONDecodeError) as exc:
+            chain_valid = False
+            checkpoint_count = None
+            chain_error = str(exc)
         return {
             "service": "continuity-kernel",
-            "status": "ready",
+            "status": "ready" if chain_valid else "degraded",
             "architecture": "seven-layer",
             "host": "iris-core-runtime",
             "checkpoint_store": "local-jsonl",
-            "checkpoint_chain_valid": state["valid"],
-            "checkpoint_count": state["count"],
+            "checkpoint_chain_valid": chain_valid,
+            "checkpoint_count": checkpoint_count,
+            "checkpoint_error": chain_error,
             "independent_verifier": "NOT_CONFIGURED",
             "registered_iris_tools": sorted(iris_catalog.keys()),
         }

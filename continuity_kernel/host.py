@@ -11,13 +11,15 @@ from .state import CheckpointLedger
 from iris_core_runtime.security import jailed_path
 
 
-MUTATING_TOOLS = {
-    "iris_dispatch",
-    "iris_summary_save",
-    "iris_behavior_record",
-    "iris_news_collect",
-    "resume_save",
-    "resume_continue",
+READ_ONLY_TOOLS = {
+    "iris_ping",
+    "iris_state",
+    "iris_summaries",
+    "iris_behavior_report",
+    "iris_news_read",
+    "resume_load",
+    "resume_locate",
+    "resume_reconstruct",
 }
 
 
@@ -59,7 +61,7 @@ class IRISToolRegistry:
         spec = self.catalog.get(work_item.requested_tool)
         if spec is None:
             return ()
-        mutating = spec.name in MUTATING_TOOLS
+        mutating = spec.name not in READ_ONLY_TOOLS
         return (ToolDescriptor(
             name=spec.name,
             description=spec.description,

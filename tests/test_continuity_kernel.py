@@ -1,0 +1,103 @@
+from fastapi.testclient import TestClient
+
+from iris_core_runtime.api import create_app
+
+
+def test_continuity_kernel_is_mounted_without_replacing_iris(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    headers = {"Authorization": "Bearer test-secret"}
+
+    assert client.get("/health").status_code == 200
+    iris_tools = client.get("/tools")
+    assert iris_tools.status_code == 200
+    iris_names = {item["name"] for item in iris_tools.json()["tools"]}
+    assert "iris_ping" in iris_names
+    assert "ck_run" not in iris_names
+
+    ck_health = client.get("/continuity/health", headers=headers)
+    assert ck_health.status_code == 200
+    assert ck_health.json()["service"] == "continuity-kernel"
+    assert ck_health.json()["host"] == "iris-core-runtime"
+
+
+def test_continuity_mcp_catalog_is_separate_and_authenticated(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    assert client.get("/continuity/tools").status_code == 401
+    response = client.get("/continuity/tools", headers={"Authorization": "Bearer test-secret"})
+    assert response.status_code == 200
+    names = {item["name"] for item in response.json()["tools"]}
+    assert names == {"ck_status", "ck_run", "ck_checkpoints"}
+
+
+def test_ck_run_blocks_mutation_without_explicit_authorization(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/continuity/mcp",
+        headers={"Authorization": "Bearer test-secret"},
+        json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "ck_run", "arguments": {
+                "instruction": "Save a summary", "tool_name": "iris_summary_save",
+                "arguments": {"scope_id": "default", "window_id": "ck-test", "summary_text": "not authorized"},
+            }},
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["result"]["content"]
+    import json
+    result = json.loads(payload["result"]["content"][0]["text"])
+    assert result["status"] == "BLOCKED_PERMISSION"
+    assert result["action_result"]["status"] == "BLOCKED_PERMISSION"
+
+
+def test_ck_read_capability_runs_but_never_claims_independent_verification(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    response = client.post(
+        "/continuity/mcp",
+        headers={"Authorization": "Bearer test-secret"},
+        json={
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "ck_run", "arguments": {
+                "instruction": "Read the IRIS evidence state", "tool_name": "iris_state",
+                "arguments": {"scope_id": "default", "limit": 5},
+            }},
+        },
+    )
+    assert response.status_code == 200
+    import json
+    result = json.loads(response.json()["result"]["content"][0]["text"])
+    assert result["status"] == "EXECUTED_UNVERIFIED"
+    assert result["verification"]["status"] == "NOT_CONFIGURED"
+    assert result["checkpoint"]["status"] == "SAVED"
+
+
+def test_ck_checkpoint_chain_detects_tampering(monkeypatch, tmp_path):
+    monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    client = TestClient(create_app(tmp_path))
+    headers = {"Authorization": "Bearer test-secret"}
+    run = client.post(
+        "/continuity/mcp",
+        headers=headers,
+        json={
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": {"name": "ck_run", "arguments": {
+                "instruction": "Read status", "tool_name": "iris_ping", "arguments": {},
+            }},
+        },
+    )
+    assert run.status_code == 200
+    checkpoint_path = tmp_path / "continuity-kernel" / "checkpoints.jsonl"
+    content = checkpoint_path.read_text(encoding="utf-8")
+    checkpoint_path.write_text(content.replace('"status":"EXECUTED_UNVERIFIED"', '"status":"COMPLETED_VERIFIED"'), encoding="utf-8")
+    result = client.get("/continuity/health", headers=headers)
+    assert result.status_code == 500

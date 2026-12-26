@@ -57,6 +57,29 @@ def test_ck_run_blocks_mutation_without_explicit_authorization(monkeypatch, tmp_
     assert result["action_result"]["status"] == "BLOCKED_PERMISSION"
 
 
+def test_unknown_iris_tools_default_to_mutating():
+    from continuity_kernel.host import IRISToolRegistry
+    from iris_core_runtime.tools import ToolSpec
+    from continuity_kernel.contracts import WorkItem, ContextSnapshot
+
+    future_tool = ToolSpec(
+        name="future_write_capability",
+        description="A future capability with no explicit safety classification.",
+        input_schema={"type": "object", "properties": {}},
+        handler=lambda _ctx, _args: {"ok": True},
+    )
+    item = WorkItem(
+        work_id="CK-test", instruction="test", target="iris-tool:future_write_capability",
+        operation="call", requested_tool="future_write_capability",
+    )
+    discovered = IRISToolRegistry({"future_write_capability": future_tool}).discover(
+        item, ContextSnapshot(source="test")
+    )
+    assert len(discovered) == 1
+    assert discovered[0].mutating is True
+    assert discovered[0].required_permission == "iris:write"
+
+
 def test_ck_request_flag_cannot_override_disabled_server_mutation_policy(monkeypatch, tmp_path):
     monkeypatch.setenv("IRIS_API_TOKEN", "test-secret")
     monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")

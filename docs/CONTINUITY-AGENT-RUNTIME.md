@@ -38,6 +38,10 @@ CK_WORKSPACE=/srv/iris-core-runtime \
 sh continuity_kernel/runtime/continuity-agent-runtime.sh run git-status run-001
 ```
 
+## Automated coverage
+
+The Shell command runner tests verify allowlisted execution, event start/end recording, output persistence, rejection of unknown commands, absolute workspace enforcement, and duplicate run-ID protection. The Agent adapter test verifies that Shell results return to the same Agent run, the server-side call limit is enforced, and an unlisted command is blocked. These tests use a fake Agent Runner and a stubbed Shell execution method; they do not prove a live model invocation.
+
 ## Boundaries still open
 
 Mutating Catalog tools are not directly exposed to the model. Dispatch remains opt-in and bounded. This runner is a deliberately small allowlist, not an unrestricted terminal, scheduler, or background worker. It does not yet provide API-level pause/resume, task restoration after process restart, durable remote storage, or independent verification of the user's task. A successful shell command is execution evidence only; it is not proof that the requested task outcome is correct.

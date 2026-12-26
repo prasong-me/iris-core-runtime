@@ -100,4 +100,6 @@ def test_ck_checkpoint_chain_detects_tampering(monkeypatch, tmp_path):
     content = checkpoint_path.read_text(encoding="utf-8")
     checkpoint_path.write_text(content.replace('"status":"EXECUTED_UNVERIFIED"', '"status":"COMPLETED_VERIFIED"'), encoding="utf-8")
     result = client.get("/continuity/health", headers=headers)
-    assert result.status_code == 500
+    assert result.status_code == 200
+    assert result.json()["status"] == "degraded"
+    assert result.json()["checkpoint_chain_valid"] is False

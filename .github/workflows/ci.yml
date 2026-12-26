@@ -7,7 +7,9 @@ on:
     branches: ["**"]
     paths:
       - "iris_core_runtime/**"
+      - "continuity_kernel/**"
       - "tests/**"
+      - "docs/CONTINUITY-KERNEL-INTEGRATION.md"
       - "requirements.txt"
       - ".github/workflows/ci.yml"
 
@@ -27,6 +29,6 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
       - name: Compile Python source
-        run: python -m compileall -q iris_core_runtime
+        run: python -m compileall -q iris_core_runtime continuity_kernel
       - name: Run tests
         run: pytest -q tests

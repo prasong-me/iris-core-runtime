@@ -1,0 +1,73 @@
+"""Separate append-only CK checkpoint ledger; never writes to IRIS ledger tables."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from iris_core_runtime.security import exclusive_lock, jailed_path
+
+
+GENESIS_HASH = "0" * 64
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+class CheckpointLedger:
+    def __init__(self, workspace: Path):
+        self.root = workspace.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.path = jailed_path(self.root, "checkpoints.jsonl")
+        self.lock_path = jailed_path(self.root, ".checkpoints.lock")
+
+    def _read_verified(self) -> list[dict[str, Any]]:
+        if not self.path.exists():
+            return []
+        previous = GENESIS_HASH
+        records = []
+        for line_number, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            record = json.loads(line)
+            core = {key: record[key] for key in ("sequence", "created_at", "previous_hash", "checkpoint")}
+            expected = hashlib.sha256(canonical_json(core).encode("utf-8")).hexdigest()
+            if record.get("previous_hash") != previous or record.get("entry_hash") != expected:
+                raise ValueError(f"CK_CHECKPOINT_CHAIN_INVALID_LINE_{line_number}")
+            previous = expected
+            records.append(record)
+        return records
+
+    def save_checkpoint(self, checkpoint) -> dict[str, Any]:
+        payload = asdict(checkpoint) if hasattr(checkpoint, "__dataclass_fields__") else checkpoint
+        with exclusive_lock(self.lock_path):
+            records = self._read_verified()
+            previous = records[-1]["entry_hash"] if records else GENESIS_HASH
+            core = {
+                "sequence": len(records) + 1,
+                "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "previous_hash": previous,
+                "checkpoint": payload,
+            }
+            entry_hash = hashlib.sha256(canonical_json(core).encode("utf-8")).hexdigest()
+            record = {**core, "entry_hash": entry_hash}
+            with self.path.open("a", encoding="utf-8") as stream:
+                stream.write(canonical_json(record) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            return {"status": "SAVED", "sequence": record["sequence"], "entry_hash": entry_hash}
+
+    def read_recent(self, limit: int = 20) -> dict[str, Any]:
+        with exclusive_lock(self.lock_path):
+            records = self._read_verified()
+        return {
+            "valid": True,
+            "count": len(records),
+            "head": records[-1]["entry_hash"] if records else GENESIS_HASH,
+            "records": records[-max(1, min(int(limit), 100)):],
+        }

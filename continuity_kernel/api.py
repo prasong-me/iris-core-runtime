@@ -9,15 +9,17 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
+from iris_core_runtime.errors import RuntimeGuardError
+
 from .host import build_kernel
-from .state import CheckpointLedger
+from .state import get_checkpoint_ledger
 
 
 def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Path) -> FastAPI:
     ck = FastAPI(title="Continuity Kernel")
     def kernel_for_scope(scope_id: str = "default"):
         scoped_workspace = tool_context.resolve_scope(scope_id)
-        return build_kernel(tool_context, iris_catalog, scoped_workspace)
+        return build_kernel(tool_context, iris_catalog, scoped_workspace, scope_id)
 
     ck.state.kernel = kernel_for_scope("default")
     ck.state.kernel_for_scope = kernel_for_scope
@@ -59,12 +61,14 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
         ]
 
     def status_payload(scope_id: str = "default"):
+        store = None
         try:
-            state = CheckpointLedger(tool_context.resolve_scope(scope_id) / "continuity-kernel").read_recent(1)
+            store = get_checkpoint_ledger(tool_context.resolve_scope(scope_id) / "continuity-kernel", scope_id)
+            state = store.read_recent(1)
             chain_valid = state["valid"]
             checkpoint_count = state["count"]
             chain_error = None
-        except (ValueError, json.JSONDecodeError) as exc:
+        except (ValueError, json.JSONDecodeError, RuntimeGuardError) as exc:
             chain_valid = False
             checkpoint_count = None
             chain_error = str(exc)
@@ -74,7 +78,7 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             "architecture": "seven-layer",
             "host": "iris-core-runtime",
             "scope_id": scope_id,
-            "checkpoint_store": "local-jsonl",
+            "checkpoint_store": getattr(store, "backend", "unknown"),
             "checkpoint_chain_valid": chain_valid,
             "checkpoint_count": checkpoint_count,
             "checkpoint_error": chain_error,
@@ -92,7 +96,7 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             return status_payload(arguments.get("scope_id", "default"))
         if name == "ck_checkpoints":
             scoped_workspace = tool_context.resolve_scope(arguments.get("scope_id", "default"))
-            return CheckpointLedger(scoped_workspace / "continuity-kernel").read_recent(arguments.get("limit", 20))
+            return get_checkpoint_ledger(scoped_workspace / "continuity-kernel", arguments.get("scope_id", "default")).read_recent(arguments.get("limit", 20))
         if name == "ck_run":
             required = ("instruction", "tool_name", "arguments")
             missing = [key for key in required if key not in arguments]

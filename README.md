@@ -133,6 +133,7 @@ The live autonomous Worker is deployed as Supabase Edge Function `iris-autonomou
 Required for the deployed Runtime:
 - `IRIS_API_TOKEN` — operator API authentication.
 - `IRIS_STORAGE_BACKEND=supabase_http`.
+- `CK_STORAGE_BACKEND=supabase_http` for Production Render CK checkpoints; development and Vercel Drive retain `local_jsonl`. This setting is independent from the IRIS evidence/summary backend.
 - `IRIS_SUPABASE_GATEWAY_URL`.
 - `IRIS_SUPABASE_GATEWAY_TOKEN` — manually supplied secret from Supabase Vault.
 

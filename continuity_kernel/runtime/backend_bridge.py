@@ -89,13 +89,14 @@ def _load_or_create_runtime_env() -> dict[str, str]:
                 continue
             key, value = line.split("=", 1)
             if key in {
-                "IRIS_API_TOKEN", "IRIS_STORAGE_BACKEND", "IRIS_RUNTIME_WORKSPACE",
+                "IRIS_API_TOKEN", "IRIS_STORAGE_BACKEND", "CK_STORAGE_BACKEND", "IRIS_RUNTIME_WORKSPACE",
                 "CONTINUITY_KERNEL_ENABLED", "CK_MUTATIONS_ENABLED", "IRIS_REQUIRE_CONSENT",
             }:
                 values[key] = value
     values.setdefault("IRIS_API_TOKEN", secrets.token_urlsafe(48))
     values.update({
         "IRIS_STORAGE_BACKEND": "file",
+        "CK_STORAGE_BACKEND": "local_jsonl",
         "IRIS_RUNTIME_WORKSPACE": str(root / "workspace"),
         "CONTINUITY_KERNEL_ENABLED": "true",
         "CK_MUTATIONS_ENABLED": "false",

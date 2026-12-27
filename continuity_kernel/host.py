@@ -7,7 +7,7 @@ from typing import Any
 
 from .contracts import ActionResult, ContextSnapshot, ToolDescriptor, VerificationResult, WorkItem
 from .orchestrator import ContinuityKernel
-from .state import CheckpointLedger
+from .state import get_checkpoint_ledger
 from iris_core_runtime.security import jailed_path
 
 
@@ -124,7 +124,7 @@ class IndependentVerifierUnavailable:
         )
 
 
-def build_kernel(tool_context, catalog, workspace: Path) -> ContinuityKernel:
+def build_kernel(tool_context, catalog, workspace: Path, scope_id: str = "default") -> ContinuityKernel:
     state_root = jailed_path(workspace, "continuity-kernel")
     state_root.mkdir(parents=True, exist_ok=True)
     return ContinuityKernel(
@@ -132,5 +132,5 @@ def build_kernel(tool_context, catalog, workspace: Path) -> ContinuityKernel:
         tool_registry=IRISToolRegistry(catalog),
         executor=IRISToolExecutor(tool_context, catalog),
         verifier=IndependentVerifierUnavailable(),
-        state_store=CheckpointLedger(state_root),
+        state_store=get_checkpoint_ledger(state_root, scope_id),
     )

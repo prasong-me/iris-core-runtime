@@ -20,6 +20,8 @@ def canonical_json(value: Any) -> str:
 
 
 class CheckpointLedger:
+    backend = "local_jsonl"
+
     def __init__(self, workspace: Path):
         self.root = workspace.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -71,3 +73,19 @@ class CheckpointLedger:
             "head": records[-1]["entry_hash"] if records else GENESIS_HASH,
             "records": records[-max(1, min(int(limit), 100)):],
         }
+
+
+def get_checkpoint_ledger(workspace: Path, scope_id: str = "default"):
+    """Select CK persistence independently from IRIS_STORAGE_BACKEND.
+
+    Local JSONL remains the default for development and persistent Vercel Drive.
+    Production must explicitly select supabase_http; missing Gateway credentials
+    fail closed through the existing SupabaseHttpClient.
+    """
+    backend = os.getenv("CK_STORAGE_BACKEND", "local_jsonl").strip().lower()
+    if backend == "local_jsonl":
+        return CheckpointLedger(workspace)
+    if backend == "supabase_http":
+        from .storage import SupabaseHttpCheckpointLedger
+        return SupabaseHttpCheckpointLedger(scope_id)
+    raise ValueError(f"INVALID_CK_STORAGE_BACKEND: {backend}")

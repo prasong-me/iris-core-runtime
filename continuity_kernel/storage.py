@@ -5,7 +5,7 @@ Gateway credentials, but writes only to the dedicated CK checkpoint resource.
 """
 from __future__ import annotations
 
-import hashlib
+import re
 from dataclasses import asdict, is_dataclass
 from typing import Any
 from urllib.parse import quote
@@ -13,7 +13,7 @@ from urllib.parse import quote
 from iris_core_runtime.errors import RuntimeGuardError
 from iris_core_runtime.supabase_http import SupabaseHttpClient
 
-from .state import GENESIS_HASH, canonical_json
+from .state import GENESIS_HASH
 
 
 class SupabaseHttpCheckpointLedger:
@@ -46,20 +46,22 @@ class SupabaseHttpCheckpointLedger:
         if not isinstance(verification, dict) or verification.get("valid") is not True or not isinstance(records, list):
             raise RuntimeGuardError("SUPABASE_CK_CHECKPOINT_READ_FAILED")
 
-        # The Gateway returns the complete chain. Verify it again at the client
-        # boundary so a partial or altered response cannot be accepted silently.
+        # The existing Gateway verifies every record inside PostgreSQL with the
+        # same canonical JSON function used by its atomic append RPC. Recheck the
+        # returned sequence/linkage and verification envelope at this boundary.
+        # Do not reserialize JSONB numbers in Python: PostgreSQL JSONB numeric
+        # formatting is not byte-identical to Python's float serializer.
         previous = GENESIS_HASH
         for expected_sequence, record in enumerate(records, 1):
-            try:
-                core = {key: record[key] for key in ("sequence", "created_at", "previous_hash", "checkpoint")}
-            except (KeyError, TypeError) as exc:
-                raise RuntimeGuardError(f"SUPABASE_CK_CHECKPOINT_RECORD_INVALID_SEQUENCE_{expected_sequence}") from exc
-            expected_hash = hashlib.sha256(canonical_json(core).encode("utf-8")).hexdigest()
+            if not isinstance(record, dict):
+                raise RuntimeGuardError(f"SUPABASE_CK_CHECKPOINT_RECORD_INVALID_SEQUENCE_{expected_sequence}")
+            entry_hash = record.get("entry_hash")
             if (record.get("sequence") != expected_sequence
                     or record.get("previous_hash") != previous
-                    or record.get("entry_hash") != expected_hash):
+                    or not isinstance(entry_hash, str)
+                    or re.fullmatch(r"[0-9a-f]{64}", entry_hash) is None):
                 raise RuntimeGuardError(f"SUPABASE_CK_CHECKPOINT_CHAIN_INVALID_SEQUENCE_{expected_sequence}")
-            previous = expected_hash
+            previous = entry_hash
 
         if verification.get("count") != len(records) or verification.get("head") != previous:
             raise RuntimeGuardError("SUPABASE_CK_CHECKPOINT_VERIFICATION_MISMATCH")

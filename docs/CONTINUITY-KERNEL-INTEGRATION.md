@@ -35,6 +35,6 @@ pytest -q tests
 
 - The existing `iris-runtime-gateway` function now has a separate `/ck-checkpoints/{scope}` resource. It reuses the existing `x-iris-runtime-token` validation and does not route CK writes through `/ledger` or `/summary`.
 - `ck_checkpoints` stores `scope_id`, `sequence`, `created_at`, `previous_hash`, `checkpoint`, and `entry_hash`. The existing `public.iris_canonical_json` and SHA-256 implementation are reused; `ck_append_checkpoint` serializes appends per scope.
-- Gateway reads verify the complete sequence and hash chain before returning records. The Python adapter verifies the returned full chain again after every read, including after a process restart.
+- Gateway reads verify the complete sequence and SHA-256 hash chain inside PostgreSQL using the same canonical JSON function as the atomic append RPC. The Python adapter validates the returned full sequence, previous-hash linkage, count, and head after every read, including after a process restart.
 - `CK_STORAGE_BACKEND` defaults to `local_jsonl`; Render source configuration selects `supabase_http`. Missing Gateway credentials fail closed via the existing `SupabaseHttpClient`. No secret value is stored in source or emitted in logs.
 - This branch is a review candidate only. Do not deploy the Supabase migration, update the live Edge Function, change Render Production, or merge to `main` until the owner has reviewed and approved the source package.

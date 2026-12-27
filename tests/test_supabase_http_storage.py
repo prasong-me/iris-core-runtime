@@ -88,7 +88,7 @@ def test_ck_http_checkpoint_chain_survives_new_store_instance(monkeypatch):
     client = SupabaseHttpClient("https://example.supabase.co/functions/v1/iris-runtime-gateway", "test-token")
     first_instance = SupabaseHttpCheckpointLedger("scope-ck", client)
     first_instance.save_checkpoint({"work_id": "ck-1", "status": "SAVED"})
-    first_instance.save_checkpoint({"work_id": "ck-2", "status": "SAVED"})
+    first_instance.save_checkpoint({"work_id": "ck-2", "status": "SAVED", "scale": 1e-7})
 
     # Simulate process restart by constructing a fresh adapter instance.
     restarted_instance = SupabaseHttpCheckpointLedger("scope-ck", client)

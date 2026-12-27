@@ -108,30 +108,12 @@ Deno.serve(async (req: Request) => {
     }
 
     if (resource === "ck-checkpoints" && req.method === "GET") {
-      const rows: Record<string, any>[] = [];
-      for (let start = 0; ; start += 1000) {
-        const { data, error } = await admin.from("ck_checkpoints")
-          .select("scope_id,sequence,created_at,previous_hash,checkpoint,entry_hash")
-          .eq("scope_id", scope).order("sequence", { ascending: true }).range(start, start + 999);
-        if (error) throw error;
-        rows.push(...(data ?? []));
-        if (!data || data.length < 1000) break;
-        if (rows.length >= 10000) throw new Error("CK_CHECKPOINT_VERIFY_LIMIT_EXCEEDED");
+      const { data, error } = await admin.rpc("ck_verify_checkpoints", { p_scope_id: scope });
+      if (error) throw error;
+      if (!data || data.verification?.valid !== true || !Array.isArray(data.records)) {
+        throw new Error("CK_CHECKPOINT_VERIFICATION_FAILED");
       }
-      let previous = GENESIS;
-      for (let index = 0; index < rows.length; index++) {
-        const row = rows[index];
-        const core = { sequence: row.sequence, created_at: row.created_at, previous_hash: row.previous_hash, checkpoint: row.checkpoint };
-        if (row.sequence !== index + 1 || row.previous_hash !== previous || await sha256(stable(core)) !== row.entry_hash) {
-          throw new Error("CK_CHECKPOINT_CHAIN_INVALID_SEQUENCE_" + (index + 1));
-        }
-        previous = String(row.entry_hash);
-      }
-      return json({
-        scope_id: scope,
-        verification: { valid: true, count: rows.length, head: previous },
-        records: rows,
-      });
+      return json(data);
     }
 
     if (resource === "summary" && req.method === "POST") {

@@ -160,8 +160,10 @@ def test_ck_gateway_route_and_table_are_separate_from_iris_ledgers():
     migration = (root / "supabase/migrations/20261227120000_ck_checkpoint_durability.sql").read_text()
     assert 'resource === "ck-checkpoints"' in gateway
     assert 'admin.rpc("ck_append_checkpoint"' in gateway
-    assert 'admin.from("ck_checkpoints")' in gateway
+    assert 'admin.rpc("ck_verify_checkpoints"' in gateway
     assert "create table if not exists public.ck_checkpoints" in migration
     assert "public.iris_canonical_json(v_core)" in migration
+    assert "public.ck_verify_checkpoints" in migration
+    assert "from public.ck_checkpoints" in migration
     assert "public.iris_evidence_ledger" not in migration
     assert "public.iris_window_summaries" not in migration

@@ -59,3 +59,75 @@ $$;
 
 revoke all on function public.ck_append_checkpoint(text, jsonb) from public, anon, authenticated;
 grant execute on function public.ck_append_checkpoint(text, jsonb) to service_role;
+
+create or replace function public.ck_verify_checkpoints(p_scope_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions, pg_temp
+as $$
+declare
+  v_previous text := repeat('0', 64);
+  v_expected_sequence bigint := 1;
+  v_count bigint := 0;
+  v_core jsonb;
+  v_expected_hash text;
+  v_records jsonb := '[]'::jsonb;
+  v_row record;
+begin
+  if coalesce(p_scope_id, '') = ''
+     or p_scope_id !~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+     or position('..' in p_scope_id) > 0 then
+    raise exception 'INVALID_CK_SCOPE_ID';
+  end if;
+
+  for v_row in
+    select scope_id, sequence, created_at, previous_hash, checkpoint, entry_hash
+    from public.ck_checkpoints
+    where scope_id = p_scope_id
+    order by sequence asc
+  loop
+    v_count := v_count + 1;
+    if v_count > 10000 then
+      raise exception 'CK_CHECKPOINT_VERIFY_LIMIT_EXCEEDED';
+    end if;
+    if v_row.sequence <> v_expected_sequence or v_row.previous_hash <> v_previous then
+      raise exception 'CK_CHECKPOINT_CHAIN_INVALID_SEQUENCE_%', v_expected_sequence;
+    end if;
+
+    v_core := jsonb_build_object(
+      'sequence', v_row.sequence,
+      'created_at', v_row.created_at,
+      'previous_hash', v_row.previous_hash,
+      'checkpoint', v_row.checkpoint
+    );
+    v_expected_hash := encode(
+      digest(convert_to(public.iris_canonical_json(v_core), 'UTF8'), 'sha256'),
+      'hex'
+    );
+    if v_row.entry_hash <> v_expected_hash then
+      raise exception 'CK_CHECKPOINT_HASH_INVALID_SEQUENCE_%', v_expected_sequence;
+    end if;
+
+    v_records := v_records || jsonb_build_array(jsonb_build_object(
+      'scope_id', v_row.scope_id,
+      'sequence', v_row.sequence,
+      'created_at', v_row.created_at,
+      'previous_hash', v_row.previous_hash,
+      'checkpoint', v_row.checkpoint,
+      'entry_hash', v_row.entry_hash
+    ));
+    v_previous := v_expected_hash;
+    v_expected_sequence := v_expected_sequence + 1;
+  end loop;
+
+  return jsonb_build_object(
+    'scope_id', p_scope_id,
+    'verification', jsonb_build_object('valid', true, 'count', v_count, 'head', v_previous),
+    'records', v_records
+  );
+end;
+$$;
+
+revoke all on function public.ck_verify_checkpoints(text) from public, anon, authenticated;
+grant execute on function public.ck_verify_checkpoints(text) to service_role;

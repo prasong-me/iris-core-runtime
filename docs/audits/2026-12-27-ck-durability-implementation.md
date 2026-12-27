@@ -29,6 +29,6 @@
 
 ## Explicit limits
 
-- The Vercel Sandbox `runtime.env` did not contain `IRIS_SUPABASE_GATEWAY_URL` or `IRIS_SUPABASE_GATEWAY_TOKEN` (only presence was checked; no secret values were read or printed). Therefore a live Supabase Gateway write/read-back could not be run from this sandbox. The remote restart test is a deterministic in-memory Gateway contract simulation, not proof of live Production durability.
+- The Vercel Sandbox `runtime.env` did not contain `IRIS_SUPABASE_GATEWAY_URL` or `IRIS_SUPABASE_GATEWAY_TOKEN` (only presence was checked; no secret values were read or printed). Therefore a live Supabase Gateway write/read-back could not be run from this sandbox. The remote restart test is a deterministic in-memory Gateway contract simulation, not proof of live Production durability. The production verifier is implemented as ck_verify_checkpoints in the migration so append and read verification use the same PostgreSQL canonicalization and avoid cross-language float serialization drift.
 - Deno and Supabase CLI are not installed in this Sandbox, so the Edge Function and SQL migration were not deployed or executed against Supabase.
 - Render and Supabase Production were not changed. The branch remains for owner review before any merge or deployment.

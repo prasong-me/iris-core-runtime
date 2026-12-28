@@ -9,6 +9,7 @@ on:
       - "iris_core_runtime/**"
       - "continuity_kernel/**"
       - "tests/**"
+      - "supabase/functions/iris-runtime-gateway/**"
       - "docs/CONTINUITY-KERNEL-INTEGRATION.md"
       - "requirements.txt"
       - ".github/workflows/ci.yml"
@@ -24,6 +25,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -32,3 +36,5 @@ jobs:
         run: python -m compileall -q iris_core_runtime continuity_kernel
       - name: Run tests
         run: pytest -q tests
+      - name: Verify Gateway pagination contract
+        run: node tests/test_gateway_pagination.mjs

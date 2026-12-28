@@ -13,7 +13,7 @@ from urllib.parse import quote
 from iris_core_runtime.errors import RuntimeGuardError
 from iris_core_runtime.supabase_http import SupabaseHttpClient
 
-from .state import GENESIS_HASH
+from .state import GENESIS_HASH, checkpoint_receipt, checkpoint_window, resolve_checkpoint
 
 
 class SupabaseHttpCheckpointLedger:
@@ -32,18 +32,25 @@ class SupabaseHttpCheckpointLedger:
         payload = asdict(checkpoint) if is_dataclass(checkpoint) else checkpoint
         if not isinstance(payload, dict):
             raise RuntimeGuardError("CK_CHECKPOINT_OBJECT_REQUIRED")
+        if payload.get("scope_id", self.scope_id) != self.scope_id:
+            raise RuntimeGuardError("CK_CHECKPOINT_SCOPE_MISMATCH")
         result = self.client.request("POST", self.path, {"checkpoint": payload})
         required = ("sequence", "created_at", "previous_hash", "checkpoint", "entry_hash")
-        if any(key not in result for key in required):
+        if (not isinstance(result, dict) or any(key not in result for key in required)
+                or result.get("scope_id") != self.scope_id
+                or result.get("checkpoint") != payload
+                or type(result.get("sequence")) is not int or result["sequence"] < 1
+                or not isinstance(result.get("entry_hash"), str)
+                or re.fullmatch(r"[0-9a-f]{64}", result["entry_hash"]) is None):
             raise RuntimeGuardError("SUPABASE_CK_CHECKPOINT_WRITE_FAILED")
-        return {"status": "SAVED", "sequence": result["sequence"], "entry_hash": result["entry_hash"]}
+        return {"status": "SAVED", **checkpoint_receipt(self.scope_id, result)}
 
-    def read_recent(self, limit: int = 20) -> dict[str, Any]:
-        capped = max(1, min(int(limit), 100))
+    def _read_verified(self):
         result = self.client.request("GET", self.path)
         verification = result.get("verification")
         records = result.get("records")
-        if not isinstance(verification, dict) or verification.get("valid") is not True or not isinstance(records, list):
+        if (result.get("scope_id") != self.scope_id or not isinstance(verification, dict)
+                or verification.get("valid") is not True or not isinstance(records, list)):
             raise RuntimeGuardError("SUPABASE_CK_CHECKPOINT_READ_FAILED")
 
         # The existing Gateway verifies every record inside PostgreSQL with the
@@ -56,18 +63,23 @@ class SupabaseHttpCheckpointLedger:
             if not isinstance(record, dict):
                 raise RuntimeGuardError(f"SUPABASE_CK_CHECKPOINT_RECORD_INVALID_SEQUENCE_{expected_sequence}")
             entry_hash = record.get("entry_hash")
-            if (record.get("sequence") != expected_sequence
+            if (record.get("scope_id") != self.scope_id
+                    or not isinstance(record.get("checkpoint"), dict)
+                    or record["checkpoint"].get("scope_id", self.scope_id) != self.scope_id
+                    or record.get("sequence") != expected_sequence
                     or record.get("previous_hash") != previous
                     or not isinstance(entry_hash, str)
                     or re.fullmatch(r"[0-9a-f]{64}", entry_hash) is None):
                 raise RuntimeGuardError(f"SUPABASE_CK_CHECKPOINT_CHAIN_INVALID_SEQUENCE_{expected_sequence}")
             previous = entry_hash
 
-        if verification.get("count") != len(records) or verification.get("head") != previous:
+        if (type(verification.get("count")) is not int
+                or verification["count"] != len(records) or verification.get("head") != previous):
             raise RuntimeGuardError("SUPABASE_CK_CHECKPOINT_VERIFICATION_MISMATCH")
-        return {
-            "valid": True,
-            "count": len(records),
-            "head": previous,
-            "records": records[-capped:],
-        }
+        return records
+
+    def read_recent(self, limit: int = 20) -> dict[str, Any]:
+        return checkpoint_window(self.scope_id, self._read_verified(), limit)
+
+    def read_checkpoint(self, receipt: dict[str, Any]):
+        return resolve_checkpoint(self.scope_id, self._read_verified(), receipt)

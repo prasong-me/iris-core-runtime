@@ -226,8 +226,7 @@ async def execute_openai_agent(
             "tool_calls": lifecycle.tool_call_count, "dispatch_calls": dispatch_state["calls"],
             "shell_calls": shell_state["calls"],
         })
-        verification = await asyncio.to_thread(ledger.verify)
-        recent = await asyncio.to_thread(ledger.read_recent, 100)
+        verification, recent = await asyncio.to_thread(ledger.read_snapshot, 100)
     except RuntimeGuardError:
         raise
     except Exception as exc:

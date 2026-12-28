@@ -55,7 +55,8 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
                 "description": "Read the latest append-only Continuity Kernel checkpoints and verify their hash chain.",
                 "inputSchema": {
                     "type": "object",
-                    "properties": {"scope_id": {"type": "string", "default": "default"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+                    "properties": {"scope_id": {"type": "string", "default": "default"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "receipt": {"type": "object", "properties": {"scope_id": {"type": "string"}, "work_id": {"type": "string"}, "sequence": {"type": "integer", "minimum": 1}, "entry_hash": {"type": "string"}}, "required": ["scope_id", "work_id", "sequence", "entry_hash"]}},
                 },
             },
         ]
@@ -95,8 +96,12 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
         if name == "ck_status":
             return status_payload(arguments.get("scope_id", "default"))
         if name == "ck_checkpoints":
-            scoped_workspace = tool_context.resolve_scope(arguments.get("scope_id", "default"))
-            return get_checkpoint_ledger(scoped_workspace / "continuity-kernel", arguments.get("scope_id", "default")).read_recent(arguments.get("limit", 20))
+            scope_id = arguments.get("scope_id", "default")
+            scoped_workspace = tool_context.resolve_scope(scope_id)
+            store = get_checkpoint_ledger(scoped_workspace / "continuity-kernel", scope_id)
+            if "receipt" in arguments:
+                return store.read_checkpoint(arguments["receipt"])
+            return store.read_recent(arguments.get("limit", 20))
         if name == "ck_run":
             required = ("instruction", "tool_name", "arguments")
             missing = [key for key in required if key not in arguments]

@@ -23,7 +23,7 @@ def test_http_ledger_append_verify_and_read(monkeypatch):
         calls.append((request.method, request.full_url, request.headers.get("X-iris-runtime-token"), timeout))
         if request.method == "POST":
             return FakeResponse({"duplicate": False, "entry_hash": "abc"})
-        return FakeResponse({"verification": {"valid": True, "entries": 1, "head": "abc"}, "entries": [{"event_type": "TEST"}]})
+        return FakeResponse({"scope_id": "scope-1", "verification": {"valid": True, "entries": 1, "head": "a"*64}, "entries": [{"scope_id": "scope-1", "event_type": "TEST", "entry_hash": "a"*64, "prev_hash": "0"*64}]})
     monkeypatch.setattr("iris_core_runtime.supabase_http.urlopen", fake_urlopen)
     client = SupabaseHttpClient("https://example.supabase.co/functions/v1/iris-runtime-gateway", "test-token")
     ledger = SupabaseHttpEvidenceLedger("scope-1", client)
@@ -67,7 +67,7 @@ def test_ck_http_checkpoint_chain_survives_new_store_instance(monkeypatch):
                 "checkpoint": body["checkpoint"],
             }
             entry_hash = hashlib.sha256(canonical_json(core).encode()).hexdigest()
-            record = {**core, "entry_hash": entry_hash}
+            record = {**core, "scope_id": "scope-ck", "entry_hash": entry_hash}
             records.append(record)
             return FakeResponse(record)
         if path.endswith("/ck-checkpoints/scope-ck") and request.method == "GET":
@@ -146,3 +146,42 @@ def test_ck_supabase_backend_fails_closed_without_existing_gateway_secrets(monke
     with pytest.raises(RuntimeGuardError, match="SUPABASE_HTTP_GATEWAY_CONFIG_REQUIRED"):
         get_checkpoint_ledger(tmp_path, "scope-no-secret")
     assert not (tmp_path / "checkpoints.jsonl").exists()
+
+
+def test_remote_checkpoint_scope_count_head_and_receipt_binding():
+    import pytest
+    from continuity_kernel.storage import SupabaseHttpCheckpointLedger
+    from iris_core_runtime.errors import RuntimeGuardError
+    record = {"scope_id": "alpha", "sequence": 1, "checkpoint": {"work_id": "first", "scope_id":"alpha"},
+              "entry_hash": "a"*64, "previous_hash": "0"*64}
+    envelope = {"scope_id": "alpha", "verification":{"valid":True,"count":1,"head":"a"*64},"records":[record]}
+    class Gateway:
+        def request(self, *_args): return envelope
+    ledger = SupabaseHttpCheckpointLedger("alpha", Gateway())
+    receipt = {"scope_id": "alpha","work_id":"first","sequence":1,"entry_hash":"a"*64}
+    assert ledger.read_checkpoint(receipt)["record"] == record
+    for target, key, bad in [(envelope,"scope_id","beta"),(record,"scope_id","beta"),
+                             (envelope["verification"],"count",2),(envelope["verification"],"head","b"*64)]:
+        old = target[key]
+        target[key] = bad
+        with pytest.raises(RuntimeGuardError):
+            ledger.read_recent()
+        target[key] = old
+    with pytest.raises(RuntimeGuardError):
+        ledger.read_checkpoint(dict(receipt, work_id="wrong"))
+
+
+def test_iris_remote_snapshot_rejects_partial_and_wrong_scope():
+    import pytest
+    from iris_core_runtime.errors import RuntimeGuardError
+    envelope = {"scope_id": "alpha","verification":{"valid":True,"entries":2,"head":"b"*64},
+                "entries":[{"scope_id":"alpha","entry_hash":"b"*64,"prev_hash":"a"*64}]}
+    class Gateway:
+        def request(self, *_args): return envelope
+    ledger = SupabaseHttpEvidenceLedger("alpha", Gateway())
+    assert ledger.read_snapshot(1)[0]["entries"] == 2
+    with pytest.raises(RuntimeGuardError):
+        ledger.read_snapshot(2)
+    envelope["entries"][0]["scope_id"] = "beta"
+    with pytest.raises(RuntimeGuardError):
+        ledger.read_snapshot(1)

@@ -116,8 +116,7 @@ def read_state(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     scope_id = _string_arg(arguments, "scope_id", "default")
     limit = _positive_int(arguments, "limit", 20)
     ledger = get_ledger(ctx.resolve_scope(scope_id), scope_id)
-    verification = ledger.verify()
-    entries = ledger.read_recent(limit)
+    verification, entries = ledger.read_snapshot(limit)
     return {
         "scope_id": scope_id,
         "storage_backend": storage_backend_name(ledger),
@@ -125,6 +124,8 @@ def read_state(ctx: ToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
         "ledger": verification,
         "entries": entries,
         "latest": entries[-1] if entries else None,
+        "returned_count": len(entries),
+        "complete": len(entries) == verification["entries"],
     }
 
 

@@ -122,8 +122,7 @@ def reconstruct(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
     for path in paths:
         sources.append(_github_file(path))
     ledger = get_ledger(workspace, scope_id)
-    verification = ledger.verify()
-    entries = ledger.read_recent(30)
+    verification, entries = ledger.read_snapshot(30)
     return {
         "operation": "resume.reconstruct",
         "repository": REPOSITORY,
@@ -135,6 +134,8 @@ def reconstruct(context: Any, arguments: dict[str, Any]) -> dict[str, Any]:
             "storage_backend": storage_backend_name(ledger),
             "verification": verification,
             "recent_entries": entries,
+            "returned_count": len(entries),
+            "complete": len(entries) == verification["entries"],
         },
         "evidence_labels": {
             "OBSERVED": "Values returned directly by GitHub or the runtime ledger in this call.",

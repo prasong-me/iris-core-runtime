@@ -69,16 +69,16 @@ class ContinuityKernel:
             result.stage_history.append(Stage.DELIVER.value)
             result.feedback_classification = self.direction.classify_feedback(options.get("feedback"))
             result.stage_history.extend((Stage.FEEDBACK.value, Stage.CONTINUITY.value))
-            result.handoff = self.continuity.handoff(result)
+            result.handoff = self.continuity.handoff(result, self.state_store)
             return result
         except Exception as exc:
             result.status = Status.FAILED
             result.unresolved.append(f"{type(exc).__name__}: {exc}")
-            if not result.stage_history or result.stage_history[-1] != Stage.RECORD.value:
+            if Stage.RECORD.value not in result.stage_history:
                 result.stage_history.append(Stage.RECORD.value)
-            try:
-                result.checkpoint = self.continuity.checkpoint(self.state_store, result)
-            except Exception as checkpoint_error:
-                result.unresolved.append(f"Checkpoint persistence failed: {type(checkpoint_error).__name__}: {checkpoint_error}")
-            result.handoff = self.continuity.handoff(result)
+                try:
+                    result.checkpoint = self.continuity.checkpoint(self.state_store, result)
+                except Exception as checkpoint_error:
+                    result.unresolved.append(f"Checkpoint persistence failed: {type(checkpoint_error).__name__}: {checkpoint_error}")
+            result.handoff = self.continuity.handoff(result, self.state_store)
             raise

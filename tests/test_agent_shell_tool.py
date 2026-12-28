@@ -36,6 +36,9 @@ def test_agent_can_call_bounded_shell_tool_and_receives_results(monkeypatch, tmp
         def read_recent(self, limit):
             return self.entries[-limit:]
 
+        def read_snapshot(self, limit):
+            return self.verify(), self.read_recent(limit)
+
     ledger = Ledger()
     executed = []
 

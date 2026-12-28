@@ -110,8 +110,7 @@ def ingest_behavior_event(workspace: Any, scope_id: str, event: dict[str, Any]) 
 
 def behavior_report(workspace: Any, scope_id: str, limit: int = 100) -> dict[str, Any]:
     ledger = get_ledger(workspace, scope_id)
-    verification = ledger.verify()
-    entries = ledger.read_recent(max(1, min(limit, 100)))
+    verification, entries = ledger.read_snapshot(max(1, min(limit, 100)))
     observations = [e for e in entries if e.get("event_type") == "ai_behavior_observed"]
     analyses = [e for e in entries if e.get("event_type") == "ai_behavior_analysis"]
     findings = [f for e in analyses for f in e.get("payload", {}).get("analysis", {}).get("findings", [])]

@@ -45,6 +45,9 @@ def test_agent_loop_reuses_catalog_and_dispatch_tools(monkeypatch,tmp_path):
         def append(self,event,payload): self.entries.append({"event":event,"payload":payload})
         def verify(self): return {"valid":True,"entries":len(self.entries)}
         def read_recent(self,limit): return self.entries[-limit:]
+
+        def read_snapshot(self, limit):
+            return self.verify(), self.read_recent(limit)
     ledger=Ledger(); dispatch_calls=[]; state_reads={"count":0}
     async def fake_run(agent,user_input,*,max_turns,run_config,hooks):
         outputs=[]; await hooks.on_agent_start(None,agent)

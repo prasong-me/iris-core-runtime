@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
@@ -58,20 +59,35 @@ class SupabaseHttpEvidenceLedger:
             raise DuplicateEvidenceError("DUPLICATE_EVIDENCE_ID:" + str(result.get("evidence_id")))
         return result
 
-    def verify(self) -> dict[str, Any]:
-        result = self.client.request("GET", self.path + "?" + urlencode({"limit": 1}))
-        verification = result.get("verification")
-        if not isinstance(verification, dict) or verification.get("valid") is not True:
-            raise RuntimeGuardError("SUPABASE_LEDGER_VERIFICATION_FAILED")
-        return verification
-
-    def read_recent(self, limit: int = 20) -> list[dict[str, Any]]:
+    def read_snapshot(self, limit: int = 20) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         capped = max(1, min(int(limit), 100))
         result = self.client.request("GET", self.path + "?" + urlencode({"limit": capped}))
-        entries = result.get("entries")
-        if not isinstance(entries, list):
-            raise RuntimeGuardError("SUPABASE_LEDGER_READ_FAILED")
-        return entries
+        verification, entries = result.get("verification"), result.get("entries")
+        if (result.get("scope_id") != self.scope_id
+                or not isinstance(verification, dict) or verification.get("valid") is not True
+                or type(verification.get("entries")) is not int or verification["entries"] < 0
+                or not isinstance(verification.get("head"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", verification["head"])
+                or not isinstance(entries, list)
+                or len(entries) != min(verification["entries"], capped)):
+            raise RuntimeGuardError("SUPABASE_LEDGER_VERIFICATION_MISMATCH")
+        if any(not isinstance(row, dict) or row.get("scope_id") != self.scope_id
+               or not isinstance(row.get("entry_hash"), str)
+               or not re.fullmatch(r"[0-9a-f]{64}", row["entry_hash"]) for row in entries):
+            raise RuntimeGuardError("SUPABASE_LEDGER_SCOPE_OR_HASH_MISMATCH")
+        if (entries and entries[-1]["entry_hash"] != verification["head"]
+                or not entries and verification["head"] != "0" * 64):
+            raise RuntimeGuardError("SUPABASE_LEDGER_HEAD_MISMATCH")
+        for before, after in zip(entries, entries[1:]):
+            if after.get("prev_hash") != before["entry_hash"]:
+                raise RuntimeGuardError("SUPABASE_LEDGER_WINDOW_CHAIN_MISMATCH")
+        return verification, entries
+
+    def verify(self) -> dict[str, Any]:
+        return self.read_snapshot(1)[0]
+
+    def read_recent(self, limit: int = 20) -> list[dict[str, Any]]:
+        return self.read_snapshot(limit)[1]
 
 
 class SupabaseHttpSummaryStore:

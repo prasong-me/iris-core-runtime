@@ -162,8 +162,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         if normalized in {"อ่านหลักฐาน", "ตรวจหลักฐาน", "อ่านสถานะ", "state", "evidence"}:
             scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
             ledger = get_ledger(scoped_workspace, request.scope_id)
-            verification = ledger.verify()
-            entries = ledger.read_recent(20)
+            verification, entries = ledger.read_snapshot(20)
             return {
                 "mode": "evidence",
                 "scope_id": request.scope_id,
@@ -171,6 +170,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 "ledger": verification,
                 "entries": entries,
                 "latest": entries[-1] if entries else None,
+                "returned_count": len(entries),
+                "complete": len(entries) == verification["entries"],
             }
         try:
             scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
@@ -226,8 +227,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             ledger = get_ledger(scoped_workspace, scope_id)
-            verification = ledger.verify()
-            entries = ledger.read_recent(limit)
+            verification, entries = ledger.read_snapshot(limit)
             exists = verification["entries"] > 0
             backend = storage_backend_name(ledger)
         except RuntimeGuardError as exc:
@@ -239,6 +239,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             "ledger": verification,
             "entries": entries,
             "latest": entries[-1] if entries else None,
+                "returned_count": len(entries),
+                "complete": len(entries) == verification["entries"],
         }
 
     @app.post("/summary/{scope_id}", dependencies=[Depends(require_bearer)])

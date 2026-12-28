@@ -25,10 +25,31 @@ class ContinuityLayer:
         )
         if store is None:
             return {"status": "NOT_CONFIGURED", "checkpoint": asdict(checkpoint)}
-        return store.save_checkpoint(checkpoint)
+        return store.save_checkpoint({**asdict(checkpoint), "scope_id": result.work_item.scope_id})
 
-    def handoff(self, result: WorkflowResult):
+    def handoff(self, result: WorkflowResult, store=None):
+        receipt = None
+        if store is not None and isinstance(result.checkpoint, dict) and result.checkpoint.get("status") == "SAVED":
+            candidate = {key: result.checkpoint.get(key) for key in
+                         ("scope_id", "work_id", "sequence", "entry_hash")}
+            try:
+                observation = store.read_checkpoint(candidate)
+                recorded = observation["record"]["checkpoint"]
+                action = asdict(result.action_result) if result.action_result else {}
+                # Normalize tuple/list differences at the JSON storage boundary.
+                from ..state import canonical_json
+                if (candidate["scope_id"] != result.work_item.scope_id
+                        or candidate["work_id"] != result.work_item.work_id
+                        or recorded.get("status") != result.status.value
+                        or canonical_json(recorded.get("action_result")) != canonical_json(action)):
+                    raise ValueError("CK_HANDOFF_RESULT_MISMATCH")
+                receipt = observation["receipt"]
+            except Exception as exc:
+                result.unresolved.append(f"Handoff readback unavailable: {type(exc).__name__}")
         return {
+            "scope_id": result.work_item.scope_id,
+            "receipt": receipt,
+            "readback_status": "OWNER_RECORD_MATCHED" if receipt else "UNAVAILABLE",
             "work_id": result.work_item.work_id,
             "status": result.status.value,
             "last_stage": result.stage_history[-1] if result.stage_history else None,

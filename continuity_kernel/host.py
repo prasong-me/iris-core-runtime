@@ -90,7 +90,15 @@ class IRISToolExecutor:
         if spec is None:
             return ActionResult(status="BLOCKED_TOOL_UNAVAILABLE", error="IRIS_TOOL_NOT_FOUND")
         try:
-            data = spec.handler(self.tool_context, dict(work_item.arguments))
+            arguments = dict(work_item.arguments)
+            # Preserve the existing scope jail: the inner handler must not use
+            # a different scope from the server-selected CK store.
+            if "scope_id" in arguments and arguments["scope_id"] != work_item.scope_id:
+                return ActionResult(status="BLOCKED_PERMISSION", tool_name=tool.name,
+                                    error="CK_TOOL_SCOPE_MISMATCH")
+            if "scope_id" in spec.input_schema.get("properties", {}):
+                arguments["scope_id"] = work_item.scope_id
+            data = spec.handler(self.tool_context, arguments)
             return ActionResult(
                 status="SUCCESS",
                 tool_name=tool.name,

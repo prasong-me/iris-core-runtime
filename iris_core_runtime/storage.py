@@ -91,7 +91,8 @@ class PostgresEvidenceLedger:
             conn.commit()
         return {**core, "entry_hash": entry_hash}
 
-    def verify(self) -> dict[str, Any]:
+    def read_snapshot(self, limit: int = 20) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        capped = max(1, min(int(limit), 100))
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -100,25 +101,14 @@ class PostgresEvidenceLedger:
                     (self.scope_id,),
                 )
                 rows = cur.fetchall()
-        records, _, _ = self._read_verify_rows(rows)
-        return {
-            "valid": True,
-            "entries": len(records),
-            "head": records[-1]["entry_hash"] if records else GENESIS_HASH,
-        }
+        records, head, _ = self._read_verify_rows(rows)
+        return {"valid": True, "entries": len(records), "head": head}, records[-capped:]
+
+    def verify(self) -> dict[str, Any]:
+        return self.read_snapshot(1)[0]
 
     def read_recent(self, limit: int = 20) -> list[dict[str, Any]]:
-        capped = max(1, min(limit, 100))
-        with self._connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT ts, event_type, prev_hash, entry_hash, payload "
-                    "FROM public.iris_evidence_ledger WHERE scope_id = %s ORDER BY id ASC",
-                    (self.scope_id,),
-                )
-                rows = cur.fetchall()
-        records, _, _ = self._read_verify_rows(rows)
-        return records[-capped:]
+        return self.read_snapshot(limit)[1]
 
 
 class FileSummaryStore:

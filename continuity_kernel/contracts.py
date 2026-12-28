@@ -112,6 +112,7 @@ class WorkflowResult:
     delivery: Any = None
     unresolved: list[str] = field(default_factory=list)
     feedback_classification: str = "NO_NEW_FEEDBACK"
+    handoff: Any = None
 
     def to_dict(self) -> dict[str, Any]:
         def convert(value: Any) -> Any:

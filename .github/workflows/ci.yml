@@ -37,4 +37,6 @@ jobs:
       - name: Run tests
         run: pytest -q tests
       - name: Verify Gateway pagination contract
-        run: node tests/test_gateway_pagination.mjs
+        run: |
+          node tests/test_gateway_pagination.mjs
+          node tests/test_gateway_actions_auth.mjs

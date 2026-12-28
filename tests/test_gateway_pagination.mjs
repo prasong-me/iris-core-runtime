@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import {stripTypeScriptTypes} from 'node:module';
 const src=fs.readFileSync(new URL('../supabase/functions/iris-runtime-gateway/index.ts', import.meta.url),'utf8');
-const fragment=src.slice(src.indexOf('const GENESIS'),src.indexOf('Deno.serve'));
+const fragment=src.slice(src.indexOf('const GENESIS'),src.indexOf('// Separate, short-lived identity'));
 let owner=[],cap=500,drop=false,poison=false,appendDuring=false;
 const admin={from(){
   let filter='alpha',lo=0,hi=Infinity,anchor=false,asc=true;

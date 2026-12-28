@@ -21,16 +21,25 @@
       <a class="brand" href="./"><span class="mark">I</span><span><b>IRIS</b><small>COMMAND CONSOLE</small></span></a>
       <div style="display:flex;align-items:center;gap:8px">
         <button id="install" class="secure" type="button" style="background:transparent">เพิ่มหน้าจอหลัก</button>
-        <span class="secure">CLOUD · HTTPS</span>
+        <span class="secure">EVENT / ON-DEMAND</span>
       </div>
     </header>
     <section class="intro">
       <p class="eyebrow">CONTROL PLANE / OPERATOR</p>
       <h1>สั่งงาน IRIS</h1>
-      <p class="sub">พิมพ์คำสั่งเป็นภาษาคน แล้วอ่านผลตอบกลับจาก Runtime ได้จาก iPhone, iPad หรือเบราว์เซอร์</p>
+      <p class="sub">เลือกเรียกงานผ่าน GitHub Actions แล้วรับ Receipt และผลอ่านกลับจาก Storage ในหน้า Run Summary</p>
       <div class="health"><span id="dot" class="dot"></span><span id="health">ยังไม่ได้เชื่อมต่อ</span><button id="check" type="button">ตรวจการเชื่อมต่อ</button></div>
       <p id="install-help" class="hint" aria-live="polite">iPhone/iPad: เปิดเมนูแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม” เพื่อเปิด IRIS เหมือนแอป</p>
     </section>
+    <section class="panel">
+      <div class="panel-title"><div><h2>GitHub Actions · Runtime ตามรอบงาน</h2></div><span class="tag">NO WEB SERVER</span></div>
+      <p class="hint">ใช้บัญชี GitHub ที่มีสิทธิ์ของ repository เลือก Run workflow บน branch main: read-state อ่านสถานะ, resume-reconstruct reconstruct บริบทจากแหล่งเดิม, resume อ่านผลเก่าด้วย Receipt, verify ทดสอบโค้ด</p>
+      <a class="send" href="https://github.com/prasong-me/iris-core-runtime/actions/workflows/autonomous-worker.yml" style="display:block;text-align:center;text-decoration:none">เปิด Run workflow บน GitHub</a>
+      <p><a href="https://github.com/prasong-me/iris-core-runtime/actions/workflows/autonomous-worker.yml">ดูรายการ Runs และผลจาก Storage</a></p>
+      <p class="hint">เปิด Run Summary จาก GitHub เพื่อคัดลอก JSON receipt (scope_id, work_id, sequence, entry_hash) สำหรับ resume โดยไม่รัน action เดิมซ้ำ หน้า Pages นี้ไม่เก็บ token ไม่เปิด MCP server และไม่ใช่ที่เก็บสถานะหลัก</p>
+    </section>
+    <details class="panel">
+      <summary>การเชื่อมต่อ HTTP/OAuth แบบเดิม (ไม่จำเป็นสำหรับ Actions)</summary>
     <section class="panel connect">
       <div class="panel-title"><div><span class="eyebrow">01 / CONNECTION</span><h2>เชื่อมต่อ Runtime</h2></div><span class="tag">SESSION ONLY</span></div>
       <label>Runtime API URL<input id="api" type="url" value="https://iris-core-runtime.vercel.app" inputmode="url" autocomplete="url"></label>
@@ -58,6 +67,7 @@
       <div id="message" class="message">รอคำสั่งแรกจากคุณ</div>
       <pre id="result">{ "status": "awaiting_command" }</pre>
     </section>
+    </details>
     <footer>IRIS CORE RUNTIME · FAIL-CLOSED · SERVER-OWNED ROUTES</footer>
   </main>
 </body>

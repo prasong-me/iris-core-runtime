@@ -83,3 +83,13 @@ class SupabaseHttpCheckpointLedger:
 
     def read_checkpoint(self, receipt: dict[str, Any]):
         return resolve_checkpoint(self.scope_id, self._read_verified(), receipt)
+
+    def find_work_receipt(self, work_id: str):
+        """Recovery only: absence is established from the complete owner chain."""
+        records = self._read_verified()
+        matches = [record for record in records if record["checkpoint"].get("work_id") == work_id]
+        if len(matches) > 1:
+            raise RuntimeGuardError("CK_WORK_RECEIPT_AMBIGUOUS")
+        if not matches:
+            return None
+        return checkpoint_receipt(self.scope_id, matches[0])

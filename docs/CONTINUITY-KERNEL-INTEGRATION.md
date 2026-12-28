@@ -41,3 +41,39 @@ node tests/test_gateway_pagination.mjs
 - A handoff references the owner receipt (Work ID, scope, sequence, hash). A subsequent read resolves that exact record from a complete verified CK chain; latest-window lookup and an AI-generated result alone are not evidence. The action result recorded by Storage must match the handoff.
 - The IRIS Gateway verifies an anchored scoped count/head with keyset pagination and fails closed when records are missing, out of scope, or exceed the existing verification bound. Each read declares returned count and completeness; a bounded recent window is not interchangeable with the full chain.
 - The existing OAuth and mutation policy are retained; nested IRIS tool arguments cannot substitute a different scope. A separate CK audience/scope authority and independent verifier remain unproven.
+
+## GitHub-native event/on-demand path
+
+The existing `.github/workflows/autonomous-worker.yml` retains manual verification
+and adds the finite `run-operation` / `owner-readback` jobs. This follows the
+read-only repository runner in
+https://github.com/0816155422/project-workflow-manual/blob/main/.github/workflows/api-runner.yml
+and its ResumeStateGuard principle: read owner state before executing, preserve
+immutable receipts, and recover exactly from the owner. It does not use the old
+repository's state as current IRIS state.
+
+- Compute: standard GitHub-hosted Ubuntu jobs on `main`; scoped push events to
+  the operation workflow/adapter or manually choose a supported operation on
+  [Run workflow](https://github.com/prasong-me/iris-core-runtime/actions/workflows/autonomous-worker.yml).
+  `read-state` and `resume-reconstruct` call the existing CK / IRIS tool catalog.
+  `resume` takes the JSON receipt from a prior Run Summary and reads the stored
+  action result without rerunning a tool. `verify` retains the original test-only
+  operation. No AI API is used.
+- Storage: the existing Supabase Runtime Gateway and CK table/RPC only. The
+  new Actions identity is restricted to repository ID 1492983992, named owner
+  account ID 331343162, main workflow path, hosted runner, push/dispatch events,
+  and the dedicated `github-actions-runtime` scope. The Gateway verifies the
+  short-lived GitHub OIDC token signature, audience, issuer and claims. The
+  Actions identity cannot write IRIS evidence/summaries or read other scopes;
+  a CK append must identify the triggering run and allowed tool. Existing
+  runtime-token callers and OAuth remain unchanged. No Vault secret is copied.
+- Resume: a stable work ID `gha-<run_id>` is recovered from the complete CK
+  chain before action. A second hosted job uses only the receipt and action
+  digest to verify and use the exact stored result. Normal sequential reruns
+  reconcile before append; unexpected ambiguous receipts fail closed. This
+  does not claim general exactly-once delivery or independent verification.
+- Delivery: the existing [Pages command console](https://prasong-me.github.io/iris-core-runtime/command.html)
+  links to GitHub's authenticated native workflow UI. A public Run Summary
+  presents only receipt/owner-state metadata, not tokens or record content.
+  No persistent web server or online MCP transport is required. The historical
+  HTTP/Render deployment remains separate and is not deleted.

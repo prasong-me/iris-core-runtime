@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { createRemoteJWKSet, jwtVerify } from "npm:jose@6.3.1";
 
 const admin = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -74,12 +75,65 @@ async function verifyLedger(scope: string) {
   return { valid: true, entries: rows.length, head: previous, rows };
 }
 
+// Separate, short-lived identity for the existing GitHub-hosted compute path.
+// No Vault token is shared with Actions. The legacy runtime token policy is unchanged.
+const ACTIONS_ISSUER = "https://token.actions.githubusercontent.com";
+const ACTIONS_AUDIENCE = "iris-runtime-gateway:github-actions:1492983992";
+const ACTIONS_SCOPE = "github-actions-runtime";
+const ACTIONS_WORKFLOW = "prasong-me/iris-core-runtime/.github/workflows/autonomous-worker.yml@refs/heads/main";
+const actionsKeys = createRemoteJWKSet(new URL(ACTIONS_ISSUER + "/.well-known/jwks"));
+
+function actionsClaimsAllowed(claims: Record<string, any>) {
+  return claims.aud === ACTIONS_AUDIENCE &&
+    claims.repository === "prasong-me/iris-core-runtime" &&
+    claims.repository_id === "1492983992" && claims.repository_owner_id === "331343162" &&
+    claims.actor_id === "331343162" && claims.ref === "refs/heads/main" &&
+    claims.workflow_ref === ACTIONS_WORKFLOW && claims.runner_environment === "github-hosted" &&
+    ["push", "workflow_dispatch"].includes(claims.event_name) &&
+    typeof claims.run_id === "string" && /^[1-9][0-9]*$/.test(claims.run_id) &&
+    typeof claims.sha === "string" && /^[0-9a-f]{40}$/.test(claims.sha);
+}
+
+function actionsRouteAllowed(method: string, resource: string, scope: string) {
+  return scope === ACTIONS_SCOPE && (
+    (resource === "ledger" && method === "GET") ||
+    (resource === "ck-checkpoints" && ["GET", "POST"].includes(method))
+  );
+}
+
+function actionsCheckpointAllowed(checkpoint: Record<string, any>, runId: string) {
+  return checkpoint.scope_id === ACTIONS_SCOPE &&
+    checkpoint.work_id === "gha-" + runId &&
+    ["iris_state", "resume_reconstruct"].includes(checkpoint.action_result?.tool_name) &&
+    checkpoint.target === "iris-tool:" + checkpoint.action_result.tool_name;
+}
+
+async function authenticateActions(oidc: string) {
+  try {
+    const { payload } = await jwtVerify(oidc, actionsKeys, {
+      issuer: ACTIONS_ISSUER, audience: ACTIONS_AUDIENCE, algorithms: ["RS256"],
+      requiredClaims: ["sub", "exp", "iat", "nbf"],
+    });
+    return actionsClaimsAllowed(payload) ? payload : null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method !== "GET" && req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const token = req.headers.get("x-iris-runtime-token") ?? "";
-  if (!token) return json({ error: "runtime_auth_required" }, 401);
-  const { data: authorized, error: authError } = await admin.rpc("iris_validate_runtime_token", { p_token: token });
-  if (authError || authorized !== true) return json({ error: "runtime_auth_failed" }, 403);
+  const oidc = req.headers.get("x-iris-actions-oidc") ?? "";
+  if (token && oidc) return json({ error: "ambiguous_auth" }, 400);
+  if (!token && !oidc) return json({ error: "runtime_auth_required" }, 401);
+  let actionsIdentity: Record<string, any> | null = null;
+  if (oidc) {
+    actionsIdentity = await authenticateActions(oidc);
+    if (!actionsIdentity) return json({ error: "actions_auth_failed" }, 403);
+  } else {
+    const { data: authorized, error: authError } = await admin.rpc("iris_validate_runtime_token", { p_token: token });
+    if (authError || authorized !== true) return json({ error: "runtime_auth_failed" }, 403);
+  }
 
   const url = new URL(req.url);
   const parts = url.pathname.split("/").filter(Boolean);
@@ -88,6 +142,10 @@ Deno.serve(async (req: Request) => {
   const scope = decodeURIComponent(parts[gatewayIndex + 2] ?? "");
   if (!scope || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(scope) || scope.includes("..")) {
     return json({ error: "invalid_scope" }, 400);
+  }
+
+  if (actionsIdentity && (!actionsRouteAllowed(req.method, resource, scope) || parts.length !== gatewayIndex + 3)) {
+    return json({ error: "actions_scope_or_route_denied" }, 403);
   }
 
   try {
@@ -125,6 +183,22 @@ Deno.serve(async (req: Request) => {
       const body = await req.json();
       if (!body.checkpoint || typeof body.checkpoint !== "object" || Array.isArray(body.checkpoint)) {
         return json({ error: "checkpoint_object_required" }, 400);
+      }
+      if (actionsIdentity) {
+        if (!actionsCheckpointAllowed(body.checkpoint, actionsIdentity.run_id)) {
+          return json({ error: "actions_checkpoint_identity_denied" }, 403);
+        }
+        // A retry must reconcile against the owner before attempting an append.
+        // The main workflow serializes this scope; no duplicate on sequential retry.
+        const { data: prior, error: priorError } = await admin.rpc("ck_verify_checkpoints", { p_scope_id: scope });
+        if (priorError || prior?.scope_id !== scope || prior?.verification?.valid !== true || !Array.isArray(prior.records)) {
+          throw new Error("CK_CHECKPOINT_VERIFICATION_FAILED");
+        }
+        const matching = prior.records.filter((row: any) => row.checkpoint?.work_id === body.checkpoint.work_id);
+        if (matching.length) {
+          if (matching.length === 1 && stable(matching[0].checkpoint) === stable(body.checkpoint)) return json(matching[0]);
+          return json({ error: "actions_checkpoint_conflict" }, 409);
+        }
       }
       const { data, error } = await admin.rpc("ck_append_checkpoint", {
         p_scope_id: scope, p_checkpoint: body.checkpoint,

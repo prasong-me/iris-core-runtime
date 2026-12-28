@@ -6,16 +6,22 @@ import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
+
 from typing import Any
 
 from .errors import DuplicateEvidenceError, RuntimeGuardError
+
+ACTIONS_GATEWAY_URL = "https://jxpqkaevlqhddovpvjib.supabase.co/functions/v1/iris-runtime-gateway"
 
 
 class SupabaseHttpClient:
     def __init__(self, base_url: str | None = None, token: str | None = None):
         self.base_url = (base_url or os.getenv("IRIS_SUPABASE_GATEWAY_URL", "")).strip().rstrip("/")
         self.token = (token or os.getenv("IRIS_SUPABASE_GATEWAY_TOKEN", "")).strip()
-        if not self.base_url or not self.token:
+        self.actions_oidc = os.getenv("IRIS_GITHUB_ACTIONS_OIDC_TOKEN", "").strip()
+        if self.actions_oidc and (self.token or self.base_url != ACTIONS_GATEWAY_URL):
+            raise RuntimeGuardError("SUPABASE_ACTIONS_GATEWAY_IDENTITY_MISMATCH")
+        if not self.base_url or not (self.token or self.actions_oidc):
             raise RuntimeGuardError("SUPABASE_HTTP_GATEWAY_CONFIG_REQUIRED")
 
     def request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
@@ -27,7 +33,8 @@ class SupabaseHttpClient:
             headers={
                 "Accept": "application/json",
                 "Content-Type": "application/json",
-                "x-iris-runtime-token": self.token,
+                **({"x-iris-actions-oidc": self.actions_oidc} if self.actions_oidc
+                   else {"x-iris-runtime-token": self.token}),
             },
         )
         try:

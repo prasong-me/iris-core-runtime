@@ -1,13 +1,36 @@
-name: IRIS Runtime Verification (manual)
+name: IRIS Runtime Verification and On-demand Operation
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/autonomous-worker.yml"
+      - "continuity_kernel/runtime/actions_adapter.py"
   workflow_dispatch:
+    inputs:
+      operation:
+        description: "Existing read-only IRIS/CK operation or receipt resume"
+        required: true
+        type: choice
+        options: [read-state, resume-reconstruct, resume, verify]
+        default: read-state
+      receipt:
+        description: "Exact JSON receipt from previous run (required for resume)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
+# A single fixed owner scope; serialize its writes and never cancel an active operation.
+concurrency:
+  group: iris-github-actions-operation
+  cancel-in-progress: false
+
 jobs:
   verify:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'verify' }}
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -25,8 +48,53 @@ jobs:
         run: |
           {
             printf '%s\n' "## Supabase Cron owns autonomous queue execution"
-            printf '%s\n' ""
-            printf '%s\n' "- This workflow verifies repository tests only."
-            printf '%s\n' "- Queue scheduling and execution are handled by Supabase Cron and the iris-autonomous-worker Edge Function."
-            printf '%s\n' "- No DATABASE_URL secret is required by this verification workflow."
+            printf '%s\n' "" "- This verification job runs repository tests only."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  run-operation:
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation != 'verify') }}
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      receipt: ${{ steps.operation.outputs.receipt }}
+      action_sha256: ${{ steps.operation.outputs.action_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install existing runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Execute or resume existing CK operation
+        id: operation
+        env:
+          OPERATION: ${{ inputs.operation || 'read-state' }}
+          IRIS_RECEIPT: ${{ inputs.receipt || '' }}
+        run: python -m continuity_kernel.runtime.actions_adapter "$OPERATION"
+
+  owner-readback:
+    needs: run-operation
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install existing runtime dependencies
+        run: pip install -r requirements.txt
+      - name: Resolve exact prior owner receipt on fresh hosted runner
+        env:
+          IRIS_RECEIPT: ${{ needs.run-operation.outputs.receipt }}
+          IRIS_EXPECTED_ACTION_SHA: ${{ needs.run-operation.outputs.action_sha256 }}
+        run: python -m continuity_kernel.runtime.actions_adapter resume

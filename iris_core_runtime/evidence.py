@@ -40,11 +40,12 @@ class EvidenceLedger:
             record={**core,'entry_hash':digest(canonical_json(core))}; self.path.parent.mkdir(parents=True,exist_ok=True)
             with self.path.open('a',encoding='utf-8') as out: out.write(json.dumps(record,ensure_ascii=False)+'\n'); out.flush(); __import__('os').fsync(out.fileno())
             return record
+    def read_snapshot(self, limit: int = 20):
+        capped = max(1, min(int(limit), 100))
+        with exclusive_lock(self.lock):
+            records, head, _ = self._read_verify()
+        return {"valid": True, "entries": len(records), "head": head}, records[-capped:]
     def read_recent(self,limit: int=20) -> list[dict[str,Any]]:
-        capped=max(1,min(limit,100))
-        with exclusive_lock(self.lock):
-            records,_,_=self._read_verify()
-        return records[-capped:]
+        return self.read_snapshot(limit)[1]
     def verify(self):
-        with exclusive_lock(self.lock):
-            records,_,_=self._read_verify(); return {'valid':True,'entries':len(records),'head':records[-1]['entry_hash'] if records else GENESIS_HASH}
+        return self.read_snapshot(1)[0]

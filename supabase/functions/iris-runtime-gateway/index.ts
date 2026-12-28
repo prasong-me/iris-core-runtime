@@ -22,15 +22,39 @@ function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
 async function verifyLedger(scope: string) {
+  // Anchor the traversal to one scoped owner head and exact count. A short
+  // PostgREST page is not EOF; advance by the last actual id, not page size.
+  const { data: anchorRows, count, error: anchorError } = await admin.from("iris_evidence_ledger")
+    .select("id,scope_id,entry_hash", { count: "exact" })
+    .eq("scope_id", scope).order("id", { ascending: false }).limit(1);
+  if (anchorError) throw anchorError;
+  if (!Number.isSafeInteger(count) || count! < 0 || !Array.isArray(anchorRows)
+      || anchorRows.length !== (count === 0 ? 0 : 1)) throw new Error("LEDGER_OWNER_COUNT_UNAVAILABLE");
+  if (count! > 10000) throw new Error("LEDGER_VERIFY_LIMIT_EXCEEDED");
+  const anchor = anchorRows[0];
+  if (anchor && (anchor.scope_id !== scope || !Number.isSafeInteger(anchor.id)
+      || anchor.id <= 0 || !/^[0-9a-f]{64}$/.test(anchor.entry_hash))) {
+    throw new Error("LEDGER_OWNER_HEAD_INVALID");
+  }
   const rows: Record<string, any>[] = [];
-  for (let start = 0; ; start += 1000) {
+  let lastId = 0;
+  while (rows.length < count!) {
     const { data, error } = await admin.from("iris_evidence_ledger")
-      .select("id,ts,event_type,prev_hash,entry_hash,payload")
-      .eq("scope_id", scope).order("id", { ascending: true }).range(start, start + 999);
+      .select("id,scope_id,ts,event_type,prev_hash,entry_hash,payload")
+      .eq("scope_id", scope).gt("id", lastId).lte("id", anchor.id)
+      .order("id", { ascending: true }).limit(1000);
     if (error) throw error;
-    rows.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-    if (rows.length >= 10000) throw new Error("LEDGER_VERIFY_LIMIT_EXCEEDED");
+    if (!Array.isArray(data) || !data.length) throw new Error("LEDGER_OWNER_COVERAGE_INCOMPLETE");
+    for (const row of data) {
+      if (row.scope_id !== scope || !Number.isSafeInteger(row.id)
+          || row.id <= lastId || row.id > anchor.id) throw new Error("LEDGER_OWNER_SCOPE_OR_ORDER_INVALID");
+      lastId = row.id;
+      rows.push(row);
+    }
+    if (rows.length > count!) throw new Error("LEDGER_OWNER_COUNT_MISMATCH");
+  }
+  if (anchor && (lastId !== anchor.id || rows[rows.length - 1]?.entry_hash !== anchor.entry_hash)) {
+    throw new Error("LEDGER_OWNER_HEAD_MISMATCH");
   }
   let previous = GENESIS;
   const seen = new Set<string>();
@@ -92,7 +116,30 @@ Deno.serve(async (req: Request) => {
         scope_id: scope,
         verification: { valid: true, entries: verification.entries, head: verification.head },
         entries: verification.rows.slice(-limit),
+        returned_count: Math.min(limit, verification.entries),
+        complete: verification.entries <= limit,
       });
+    }
+
+    if (resource === "ck-checkpoints" && req.method === "POST") {
+      const body = await req.json();
+      if (!body.checkpoint || typeof body.checkpoint !== "object" || Array.isArray(body.checkpoint)) {
+        return json({ error: "checkpoint_object_required" }, 400);
+      }
+      const { data, error } = await admin.rpc("ck_append_checkpoint", {
+        p_scope_id: scope, p_checkpoint: body.checkpoint,
+      });
+      if (error) throw error;
+      return json(data);
+    }
+
+    if (resource === "ck-checkpoints" && req.method === "GET") {
+      const { data, error } = await admin.rpc("ck_verify_checkpoints", { p_scope_id: scope });
+      if (error) throw error;
+      if (!data || data.scope_id !== scope || data.verification?.valid !== true || !Array.isArray(data.records)) {
+        throw new Error("CK_CHECKPOINT_VERIFICATION_FAILED");
+      }
+      return json(data);
     }
 
     if (resource === "summary" && req.method === "POST") {

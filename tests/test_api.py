@@ -281,11 +281,8 @@ def test_read_state_reports_supabase_http_backend(monkeypatch, tmp_path):
     class FakeLedger:
         backend = "supabase_http"
 
-        def verify(self):
-            return {"valid": True, "entries": 1}
-
-        def read_recent(self, limit):
-            return [{"payload": {"evidence_id": "fake-1"}}]
+        def read_snapshot(self, limit):
+            return {"valid": True, "entries": 1}, [{"payload": {"evidence_id": "fake-1"}}]
 
     monkeypatch.setattr("iris_core_runtime.tools.get_ledger", lambda *args: FakeLedger())
     result = read_state(ToolContext(resolve_scope=lambda _scope: tmp_path), {})

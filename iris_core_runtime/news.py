@@ -108,8 +108,7 @@ def collect_news(workspace: Any, scope_id: str, max_items_per_feed: int = 15, ti
 
 def read_news(workspace: Any, scope_id: str, limit: int = 50) -> dict[str, Any]:
     ledger = get_ledger(workspace, scope_id)
-    verification = ledger.verify()
-    entries = ledger.read_recent(max(1, min(limit, 100)))
+    verification, entries = ledger.read_snapshot(max(1, min(limit, 100)))
     items = [e.get("payload", {}) for e in entries if e.get("event_type") == "news_item_collected"]
     return {
         "scope_id": scope_id,

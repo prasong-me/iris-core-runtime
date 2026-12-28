@@ -51,6 +51,7 @@ class OpenAIRunRequest(BaseModel):
     input: str = Field(min_length=1, max_length=20000)
     allow_dispatch: bool = False
     max_turns: int = Field(default=8, ge=1, le=12)
+    max_dispatch_calls: int = Field(default=4, ge=0, le=8)
 
 
 class CommandRequest(BaseModel):
@@ -161,8 +162,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         if normalized in {"อ่านหลักฐาน", "ตรวจหลักฐาน", "อ่านสถานะ", "state", "evidence"}:
             scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
             ledger = get_ledger(scoped_workspace, request.scope_id)
-            verification = ledger.verify()
-            entries = ledger.read_recent(20)
+            verification, entries = ledger.read_snapshot(20)
             return {
                 "mode": "evidence",
                 "scope_id": request.scope_id,
@@ -170,6 +170,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 "ledger": verification,
                 "entries": entries,
                 "latest": entries[-1] if entries else None,
+                "returned_count": len(entries),
+                "complete": len(entries) == verification["entries"],
             }
         try:
             scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
@@ -212,8 +214,10 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 user_input=request.input,
                 workspace=scoped_workspace,
                 tool_context=tool_context,
+                tool_catalog=tool_catalog,
                 allow_dispatch=request.allow_dispatch,
                 max_turns=request.max_turns,
+                max_dispatch_calls=request.max_dispatch_calls,
             )
         except RuntimeGuardError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -223,8 +227,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, scope_id)
         try:
             ledger = get_ledger(scoped_workspace, scope_id)
-            verification = ledger.verify()
-            entries = ledger.read_recent(limit)
+            verification, entries = ledger.read_snapshot(limit)
             exists = verification["entries"] > 0
             backend = storage_backend_name(ledger)
         except RuntimeGuardError as exc:
@@ -236,6 +239,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
             "ledger": verification,
             "entries": entries,
             "latest": entries[-1] if entries else None,
+                "returned_count": len(entries),
+                "complete": len(entries) == verification["entries"],
         }
 
     @app.post("/summary/{scope_id}", dependencies=[Depends(require_bearer)])
@@ -331,6 +336,12 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32603, "message": f"{type(exc).__name__}: {exc}"}}, headers={"Mcp-Session-Id": sid})
             return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}]}}, headers={"Mcp-Session-Id": sid})
         return JSONResponse({"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method or tool: {method}"}}, headers={"Mcp-Session-Id": sid})
+
+    if os.getenv("CONTINUITY_KERNEL_ENABLED", "true").strip().lower() not in {"0", "false", "off", "no"}:
+        from continuity_kernel.api import create_continuity_app
+
+        continuity_app = create_continuity_app(tool_context, tool_catalog, oauth_store, runtime_workspace)
+        app.mount("/continuity", continuity_app, name="continuity-kernel")
 
     if console_dir.is_dir():
         app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")

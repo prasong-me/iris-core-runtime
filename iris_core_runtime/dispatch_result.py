@@ -8,6 +8,8 @@ from typing import Any
 from .evidence import EvidenceLedger
 from .errors import RuntimeGuardError
 from .security import exclusive_lock, jailed_path, retain_exact_file
+from .supabase_http import SupabaseHttpEvidenceLedger
+from .remote_result import read_result_events, retain_remote_output, recover_remote_output
 
 def _validate_id(evidence_id):
     if not isinstance(evidence_id, str) or not evidence_id.strip():
@@ -38,13 +40,18 @@ def _encode(output):
         separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 def retain_dispatch_output(workspace: Path, ledger: Any, evidence_id: str, output: Any):
-    # Remote paths retain existing result *metadata*, not private output bytes.
-    if not isinstance(ledger, EvidenceLedger) or ledger.root != workspace.resolve():
+    is_remote = isinstance(ledger, SupabaseHttpEvidenceLedger)
+    if not is_remote and (not isinstance(ledger, EvidenceLedger) or ledger.root != workspace.resolve()):
         return {"status": "REMOTE_RESULT_OWNER_UNBOUND"}
     try:
         encoding, content = _encode(output)
     except (TypeError, ValueError, UnicodeError, RecursionError, OverflowError):
         return {"status": "OUTPUT_REPRESENTATION_UNSUPPORTED"}
+    if is_remote:
+        try:
+            return retain_remote_output(ledger, "dispatch", evidence_id, content, encoding)
+        except (RuntimeGuardError, OSError, ValueError, UnicodeError):
+            return {"status": "REMOTE_RESULT_RETENTION_UNRESOLVED"}
     try:
         target = _path(workspace, evidence_id)
         retain_exact_file(workspace, target, content)
@@ -66,6 +73,9 @@ def recover_dispatch_result(workspace: Path, ledger: Any, evidence_id: str):
         with exclusive_lock(ledger.lock):
             entries, _, _ = ledger._read_verify()
         complete = True
+    elif isinstance(ledger, SupabaseHttpEvidenceLedger):
+        _, entries = read_result_events(ledger,"dispatch",evidence_id)
+        complete = True  # Exact identifier pair, not the full ledger.
     else:
         verification, entries = ledger.read_snapshot(100)
         if verification.get("valid") is not True or type(verification.get("entries")) is not int:
@@ -89,7 +99,22 @@ def recover_dispatch_result(workspace: Path, ledger: Any, evidence_id: str):
     answer = {"status": "RECORDED_DISPATCH_RESULT", "result": p,
               "owner_evidence_read_back": True, "effect_authorized": False}
     retain = p.get("output_retention", {})
-    if p["success"] is not True or retain.get("status") != "RETAINED_LOCAL":
+    if p["success"] is not True:
+        return answer
+    if retain.get("status") == "RETAINED_REMOTE":
+        if not isinstance(ledger, SupabaseHttpEvidenceLedger):
+            return {**answer,"output_status":"REMOTE_RESULT_OWNER_UNBOUND"}
+        data = recover_remote_output(ledger,"dispatch",evidence_id,retain)
+        text = data.decode("utf-8")
+        if retain.get("encoding") == "utf8-text":
+            output = text
+        elif retain.get("encoding") == "json-value":
+            output = json.loads(text)
+        else:
+            raise RuntimeGuardError("DISPATCH_OUTPUT_ENCODING_UNKNOWN")
+        return {**answer,"output_status":"RECOVERED_EXISTING_OUTPUT","output":output,
+                "full_chain_verified":False}
+    if retain.get("status") != "RETAINED_LOCAL":
         return answer
     if not is_local:
         return {**answer, "output_status": "LOCAL_RESULT_OWNER_REQUIRED"}

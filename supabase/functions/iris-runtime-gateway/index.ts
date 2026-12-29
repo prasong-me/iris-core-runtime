@@ -22,57 +22,43 @@ async function sha256(value: string): Promise<string> {
 function json(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
-async function verifyLedger(scope: string) {
-  // Anchor the traversal to one scoped owner head and exact count. A short
-  // PostgREST page is not EOF; advance by the last actual id, not page size.
-  const { data: anchorRows, count, error: anchorError } = await admin.from("iris_evidence_ledger")
-    .select("id,scope_id,entry_hash", { count: "exact" })
-    .eq("scope_id", scope).order("id", { ascending: false }).limit(1);
-  if (anchorError) throw anchorError;
-  if (!Number.isSafeInteger(count) || count! < 0 || !Array.isArray(anchorRows)
-      || anchorRows.length !== (count === 0 ? 0 : 1)) throw new Error("LEDGER_OWNER_COUNT_UNAVAILABLE");
-  if (count! > 10000) throw new Error("LEDGER_VERIFY_LIMIT_EXCEEDED");
-  const anchor = anchorRows[0];
-  if (anchor && (anchor.scope_id !== scope || !Number.isSafeInteger(anchor.id)
-      || anchor.id <= 0 || !/^[0-9a-f]{64}$/.test(anchor.entry_hash))) {
-    throw new Error("LEDGER_OWNER_HEAD_INVALID");
+async function verifyLedger(scope: string, limit: number) {
+  // One database-owner snapshot: canonical full-chain verification and a
+  // bounded recent window, without transferring the whole ledger to Edge.
+  const { data, error } = await admin.rpc("iris_read_verified_ledger_window", {
+    p_scope_id: scope, p_limit: limit,
+  });
+  if (error) throw error;
+  const verification = data?.verification;
+  const rows = data?.entries;
+  if (data?.scope_id !== scope || verification?.valid !== true
+      || !Number.isSafeInteger(verification.entries) || verification.entries < 0
+      || typeof verification.head !== "string" || !/^[0-9a-f]{64}$/.test(verification.head)
+      || !Array.isArray(rows) || rows.length !== Math.min(verification.entries, limit)
+      || data.returned_count !== rows.length || data.complete !== (verification.entries <= limit)) {
+    throw new Error("LEDGER_OWNER_WINDOW_INVALID");
   }
-  const rows: Record<string, any>[] = [];
-  let lastId = 0;
-  while (rows.length < count!) {
-    const { data, error } = await admin.from("iris_evidence_ledger")
-      .select("id,scope_id,ts,event_type,prev_hash,entry_hash,payload")
-      .eq("scope_id", scope).gt("id", lastId).lte("id", anchor.id)
-      .order("id", { ascending: true }).limit(1000);
-    if (error) throw error;
-    if (!Array.isArray(data) || !data.length) throw new Error("LEDGER_OWNER_COVERAGE_INCOMPLETE");
-    for (const row of data) {
-      if (row.scope_id !== scope || !Number.isSafeInteger(row.id)
-          || row.id <= lastId || row.id > anchor.id) throw new Error("LEDGER_OWNER_SCOPE_OR_ORDER_INVALID");
-      lastId = row.id;
-      rows.push(row);
+  let previous = null;
+  for (const row of rows) {
+    if (row?.scope_id !== scope || !Number.isSafeInteger(row.id) || row.id <= 0
+        || typeof row.entry_hash !== "string" || !/^[0-9a-f]{64}$/.test(row.entry_hash)
+        || typeof row.prev_hash !== "string" || !/^[0-9a-f]{64}$/.test(row.prev_hash)
+        || (previous && (row.id <= previous.id || row.prev_hash !== previous.entry_hash))) {
+      throw new Error("LEDGER_OWNER_SCOPE_OR_ORDER_INVALID");
     }
-    if (rows.length > count!) throw new Error("LEDGER_OWNER_COUNT_MISMATCH");
+    previous = row;
   }
-  if (anchor && (lastId !== anchor.id || rows[rows.length - 1]?.entry_hash !== anchor.entry_hash)) {
+  if ((previous?.entry_hash ?? GENESIS) !== verification.head
+      || (data.complete && rows.length && rows[0].prev_hash !== GENESIS)) {
     throw new Error("LEDGER_OWNER_HEAD_MISMATCH");
   }
-  let previous = GENESIS;
-  const seen = new Set<string>();
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index];
-    const core = { ts: row.ts, event_type: row.event_type, prev_hash: row.prev_hash, payload: row.payload };
-    if (row.prev_hash !== previous || await sha256(stable(core)) !== row.entry_hash) {
-      throw new Error("LEDGER_CHAIN_INVALID_ROW_" + (index + 1));
-    }
-    const evidenceId = row.payload?.evidence_id;
-    if (typeof evidenceId === "string") {
-      if (seen.has(evidenceId)) throw new Error("LEDGER_DUPLICATE_EVIDENCE_ID:" + evidenceId);
-      seen.add(evidenceId);
-    }
-    previous = String(row.entry_hash);
-  }
-  return { valid: true, entries: rows.length, head: previous, rows };
+  return {
+    scope_id: scope,
+    verification: { valid: true, entries: verification.entries, head: verification.head },
+    entries: rows,
+    returned_count: rows.length,
+    complete: data.complete,
+  };
 }
 
 // Existing server-only runtime credential is the only caller of this private
@@ -318,15 +304,8 @@ Deno.serve(async (req: Request) => {
     }
 
     if (resource === "ledger" && req.method === "GET") {
-      const verification = await verifyLedger(scope);
-      const limit = Math.max(1, Math.min(Number(url.searchParams.get("limit") ?? 20) || 20, 100));
-      return json({
-        scope_id: scope,
-        verification: { valid: true, entries: verification.entries, head: verification.head },
-        entries: verification.rows.slice(-limit),
-        returned_count: Math.min(limit, verification.entries),
-        complete: verification.entries <= limit,
-      });
+      const limit = Math.max(1, Math.min(Math.trunc(Number(url.searchParams.get("limit") ?? 20) || 20), 100));
+      return json(await verifyLedger(scope, limit));
     }
 
     if (resource === "ck-checkpoints" && req.method === "POST") {

@@ -86,3 +86,25 @@ def test_actions_find_requires_complete_owner_chain(monkeypatch):
     monkeypatch.setattr(ledger, "_read_verified", lambda: [row, row])
     with pytest.raises(RuntimeGuardError, match="AMBIGUOUS"):
         ledger.find_work_receipt("gha-100")
+
+def test_owner_receipt_delivery_excludes_every_extra_field():
+    receipt = {"scope_id": a.SCOPE, "work_id": "gha-123", "sequence": 1,
+               "entry_hash": "b" * 64, "raw_record": "not public"}
+    result = {"receipt": receipt, "action_sha256": "c" * 64,
+              "workflow_status": "EXECUTED_UNVERIFIED", "action_status": "SUCCESS",
+              "independent_verifier": "NOT_CONFIGURED", "valid": True, "count": 1,
+              "head": "b" * 64, "execution": "RESUMED_OWNER_RECORD_NO_REEXECUTION",
+              "run_url": "https://github.com/prasong-me/iris-core-runtime/actions/runs/123",
+              "commit": "d" * 40, "job": "owner-readback",
+              "owner_observation": {"records": ["not public"]},
+              "token": "not public", "future_field": "not public"}
+    delivery = a.receipt_delivery(result)
+    assert json.loads(json.dumps(delivery)) == delivery
+    assert delivery["receipt"] == {k: receipt[k] for k in
+                                   ("scope_id", "work_id", "sequence", "entry_hash")}
+    assert delivery["action_sha256"] == result["action_sha256"]
+    assert delivery["workflow_status"] == "EXECUTED_UNVERIFIED"
+    assert set(delivery) == {"receipt", "action_sha256", "workflow_status", "action_status",
+                             "independent_verifier", "valid", "count", "head", "execution",
+                             "run_url", "commit", "job"}
+    assert "not public" not in json.dumps(delivery)

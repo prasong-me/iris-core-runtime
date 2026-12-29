@@ -18,3 +18,5 @@
 .code-line{display:block;padding:11px 13px;background:#0a1323;border:1px solid #2a3a56;border-radius:7px;color:#a9d9d2;font:11px/1.5 'DM Mono';overflow-wrap:anywhere}
 .code-inline{font:11px 'DM Mono';color:var(--cyan);background:#0d1b2c;border:1px solid #24334d;border-radius:4px;padding:1px 5px}
 @media(max-width:620px){.mcp-grid{grid-template-columns:1fr}}
+
+.inline-feedback.warning{color:var(--amber)}

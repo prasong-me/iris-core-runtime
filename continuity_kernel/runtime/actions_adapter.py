@@ -169,7 +169,7 @@ def main() -> int:
             if args.operation != "resume" or not os.environ.get("IRIS_EXPECTED_ACTION_SHA"):
                 raise RuntimeGuardError("ACTIONS_DELIVERY_REQUIRES_OWNER_READBACK")
             Path(delivery).write_text(json.dumps(receipt_delivery(result), ensure_ascii=False,
-                                                 indent=2) + "\\n", encoding="utf-8")
+                                                 indent=2) + "\n", encoding="utf-8")
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as out:
                 out.write("receipt=" + canonical_json(result["receipt"]) + "\n")

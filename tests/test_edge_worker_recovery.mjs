@@ -183,12 +183,26 @@ assert.equal(result.result.attempt_confirmed_empty_sources.length,3);
 assert.equal(ledger.filter(r=>r.event_type==="news_item_collected").length,2);
 assert.equal(ledger.find(r=>r.event_type==="autonomous_job_result").payload.result_summary.attempt_confirmed_empty_sources.length,3);
 cases.push({case:"three valid empty arXiv category RSS feeds collect zero articles and record receipt",result:result.status});
+reset();
+const reordered='<rss version="2.0" xmlns:feed="http://www.w3.org/2005/Atom"><channel><!-- metadata --><description><![CDATA[Current category updates]]></description><feed:link type="application/rss+xml" rel="self" href="https://rss.arxiv.org/rss/cs.NI"/><title>cs.NI updates on arXiv.org</title><link>https://rss.arxiv.org/rss/cs.NI</link></channel></rss>';
+behavior.feedBodies={[feedPairs[2][0]]:{body:reordered}};
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"succeeded");
+assert.deepEqual(result.result.attempt_confirmed_empty_sources,[{source:feedPairs[2][0],feed_url:feedPairs[2][1]}]);
+reset();behavior.feedBodies={[feedPairs[2][0]]:{body:reordered.replace(/<feed:link[^>]*\/>/,"").replace(' xmlns:feed="http://www.w3.org/2005/Atom"',"")}};
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"succeeded");assert.equal(result.result.attempt_confirmed_empty_sources.length,1);
+cases.push({case:"legitimate reordered metadata/namespace prefix/CDATA and optional-field omission do not require recovery",result:result.status});
 const target=feedPairs[2][0], correct=emptyArxiv("cs.NI");
 for(const invalid of [
  {body:"<html><body>Error</body></html>"}, {body:correct.slice(0,-6)},
  {body:emptyArxiv("cs.DC")}, {body:correct.replace("</channel>","<item><title>bad</title></item></channel>")},
  {body:correct.replace("</channel>","<error>unavailable</error></channel>")},
  {body:correct.replace('version="2.0"','version="2.0" version="2.0"')},
+ {body:correct.replace("</channel>","<unknown>bad</unknown></channel>")},
+ {body:correct.replace("</title>","</description>")},
+ {body:correct.replace("updates on arXiv.org","updates &invalid; on arXiv.org")},
+ {body:correct.replace("href=\"http://rss.arxiv.org/rss/cs.NI\"","href=\"http://rss.arxiv.org/rss/cs.DC\"")},
  {body:correct,contentType:"text/html"},{body:correct,ok:false,status:503}
 ]) {
  reset();behavior.feedBodies={[target]:invalid};

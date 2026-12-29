@@ -195,3 +195,41 @@ $("actions-receipt-copy").addEventListener("click",async()=>{
  try{await navigator.clipboard.writeText(field.value);$("actions-receipt-copy").textContent="คัดลอกแล้ว ✓"}
  catch{field.focus();field.select();$("actions-receipt-copy").textContent="เลือกข้อความแล้ว · คัดลอกด้วยเมนูเครื่อง"}
 });
+
+
+// A platform entry link is navigation, never a credential or a work request.
+// Fixed public URL intentionally ignores location.search, token, command and receipt.
+const iosNavigationUrl="https://prasong-me.github.io/iris-core-runtime/command.html#actions";
+const iosNavigationField=$("ios-navigation-url"),
+      iosNavigationNotice=$("ios-navigation-status"),
+      iosNavigationShare=$("ios-navigation-share");
+async function copyIosNavigation(){
+ iosNavigationField.value=iosNavigationUrl;
+ try{
+  await navigator.clipboard.writeText(iosNavigationUrl);
+  iosNavigationNotice.textContent="คัดลอก URL สาธารณะแล้ว · ใช้ใน Open URLs ของ Shortcuts";
+ }catch{
+  iosNavigationField.focus();
+  iosNavigationField.select();
+  iosNavigationNotice.textContent="เลือก URL สาธารณะแล้ว · คัดลอกด้วยเมนูของเครื่อง";
+ }
+}
+async function shareIosNavigation(){
+ if(iosNavigationShare.disabled)return;
+ const data={title:"IRIS — GitHub Actions Console",url:iosNavigationUrl};
+ try{
+  if(typeof navigator.share!=="function"||(typeof navigator.canShare==="function"&&!navigator.canShare(data))){
+   iosNavigationNotice.textContent="Share Sheet ไม่พร้อมใช้งาน · ใช้ปุ่มคัดลอก URL แทน";
+   return;
+  }
+  iosNavigationShare.disabled=true;
+  await navigator.share(data);
+  iosNavigationNotice.textContent="ส่ง URL สาธารณะผ่าน Share Sheet แล้ว";
+ }catch(error){
+  iosNavigationNotice.textContent=error?.name==="AbortError"
+    ?"ยกเลิกการแชร์แล้ว"
+    :"Share Sheet ไม่พร้อมใช้งาน · ใช้ปุ่มคัดลอก URL แทน";
+ }finally{iosNavigationShare.disabled=false}
+}
+$("ios-navigation-copy").addEventListener("click",copyIosNavigation);
+iosNavigationShare.addEventListener("click",shareIosNavigation);

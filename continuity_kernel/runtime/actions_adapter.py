@@ -100,6 +100,17 @@ def read_owner(store, receipt: dict, expected_digest: str | None = None) -> dict
     return result
 
 
+# Delivery copy only: expose a closed subset of existing public Run Summary
+# metadata. The durable owner record remains the source of truth.
+def receipt_delivery(result: dict) -> dict:
+    fields = ("action_sha256", "workflow_status", "action_status", "independent_verifier",
+              "valid", "count", "head", "execution", "run_url", "commit", "job")
+    receipt = result["receipt"]
+    return {"receipt": {key: receipt[key] for key in
+                        ("scope_id", "work_id", "sequence", "entry_hash")},
+            **{key: result[key] for key in fields}}
+
+
 def run_operation(operation: str, run_id: str, workspace: Path):
     if operation not in ROUTES:
         raise RuntimeGuardError("ACTIONS_ROUTE_NOT_ALLOWED")
@@ -154,6 +165,11 @@ def main() -> int:
         if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
             with open(summary, "a", encoding="utf-8") as out:
                 out.write("## Storage owner read-back\n\n```json\n" + text + "\n```\n")
+        if delivery := os.environ.get("IRIS_OWNER_RECEIPT_PATH"):
+            if args.operation != "resume" or not os.environ.get("IRIS_EXPECTED_ACTION_SHA"):
+                raise RuntimeGuardError("ACTIONS_DELIVERY_REQUIRES_OWNER_READBACK")
+            Path(delivery).write_text(json.dumps(receipt_delivery(result), ensure_ascii=False,
+                                                 indent=2) + "\n", encoding="utf-8")
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as out:
                 out.write("receipt=" + canonical_json(result["receipt"]) + "\n")

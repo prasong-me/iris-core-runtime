@@ -1,0 +1,150 @@
+/* Actual Edge worker's per-claimed-job functions, synthetic existing RPC/row
+transport. No Deno serving, network, live cron, credential or remote DB. */
+import assert from "node:assert/strict";
+import {stripTypeScriptTypes} from "node:module";
+import {readFileSync} from "node:fs";
+import {webcrypto} from "node:crypto";
+import vm from "node:vm";
+const source=readFileSync(new URL("../supabase/functions/iris-autonomous-worker/index.ts", import.meta.url),"utf8");
+assert.match(source,/jobs\.push\(await processClaimedJob\(job, workerId\)\)/);
+const prefix=source.slice(source.indexOf("const FEEDS ="),source.indexOf("Deno.serve("));
+let jobs = new Map(), ledger = [], behavior = {}, calls=[], feedCalls=[], failFeed=null, feedPairs;
+const clone=x=>JSON.parse(JSON.stringify(x));
+function reset(){jobs=new Map();ledger=[];behavior={};calls=[];feedCalls=[];failFeed=null;}
+function query(table) {
+ const filters={};let picked=null;
+ const rows=()=> (table==="iris_autonomous_jobs"?[...jobs.values()]:ledger)
+   .filter(r=>Object.entries(filters).every(([k,v])=>String(r[k])===String(v)))
+   .filter(r=>!picked||picked[1].includes(r[picked[0]]));
+ const q={select(){return q},eq(k,v){filters[k]=v;return q},order(){return q},
+   range(a,b){calls.push("verify");return Promise.resolve({data:clone(rows().slice(a,b+1)),error:null})},
+   maybeSingle(){
+    const perItem=table==="iris_evidence_ledger"&&String(filters.evidence_id).startsWith("news-");
+    calls.push(table==="iris_autonomous_jobs"?"owner-read":perItem?"item-read":"receipt-read");
+    if(perItem&&behavior.itemRead==="drop")return Promise.resolve({data:null,error:{message:"synthetic read unavailable"}});
+    const found=rows();assert(found.length<=1);
+    return Promise.resolve({data:found.length?clone(found[0]):null,error:null})},
+   in(k,ids){picked=[k,ids];calls.push("history-read");return Promise.resolve({data:clone(rows()),error:null})}};
+ return q;
+}
+const admin={from:query,rpc:async(name,arg)=>{
+ if(name==="iris_append_evidence"){
+  const p=arg.p_payload, isResult=arg.p_event_type==="autonomous_job_result";
+  if(isResult)calls.push("append-result");
+  const found=ledger.find(r=>r.scope_id===arg.p_scope_id&&r.evidence_id===p.evidence_id);
+  if(found)return{data:{duplicate:true},error:null};
+  if(isResult&&behavior.append==="drop")return{data:null,error:{message:"synthetic response lost before write"}};
+  const data={scope_id:arg.p_scope_id,evidence_id:p.evidence_id,event_type:arg.p_event_type,
+    entry_hash:"a".repeat(64),payload:clone(p)};
+  if(isResult&&behavior.append==="conflict"){data.payload.job_key="wrong-job";ledger.push(data);return {data:{duplicate:true},error:null}}
+  ledger.push(data);
+  if(!isResult&&behavior.itemLostSource===p.source)throw new Error("synthetic item ack lost after owner append");
+  if(isResult&&behavior.append==="lost")throw new Error("synthetic append response loss after owner write");
+  return{data:clone(data),error:null};
+ }
+ assert.equal(name,"iris_finish_autonomous_job");calls.push("finish");
+ const row=jobs.get(String(arg.p_job_id));assert.equal(row.locked_by,arg.p_worker_id);
+ if(behavior.finish==="drop")return{data:null,error:{message:"synthetic no owner write"}};
+ const status=arg.p_error===null&&arg.p_result.status!=="recovery_pending"?"succeeded":
+    row.attempts<row.max_attempts?"recovery_pending":"recovery_failed";
+ Object.assign(row,{status,locked_by:null,last_error:arg.p_error,result:clone(arg.p_result)});
+ if(behavior.finish==="lost")throw new Error("synthetic finish response lost after owner commit");
+ return {data:clone(row),error:null};
+}};
+const ctx=vm.createContext({crypto:webcrypto,TextEncoder,AbortSignal,admin,
+ fetch:async(url)=>{
+   assert(feedPairs.some(([,u])=>u===url),"unexpected network URL");
+   const [name]=feedPairs.find(([,u])=>u===url);feedCalls.push(name);
+   if(name===failFeed)throw new Error("synthetic timeout");
+   return{ok:true,text:async()=>"<rss><channel><item><title>synthetic</title><link>https://synthetic.invalid/item/"+feedPairs.findIndex(([n])=>n===name)+"</link></item></channel></rss>"}
+ }});
+vm.runInContext(stripTypeScriptTypes(prefix,{mode:"strip"}),ctx);
+feedPairs=JSON.parse(vm.runInContext("JSON.stringify(FEEDS)",ctx));
+function claim(kind="ledger_verify",attempt=1,prior={}){
+ const row={id:1,scope_id:"lab",job_key:"sample-cycle",job_type:kind,
+  status:attempt===1?"running":"recovering",attempts:attempt,max_attempts:3,locked_by:"synthetic-worker",
+  result:prior,payload:{max_items_per_feed:10}};
+ jobs.set(String(row.id),clone(row));return row
+}
+async function processJob(job){ctx.claim=clone(job);return clone(await vm.runInContext('processClaimedJob(claim,"synthetic-worker")',ctx))}
+const cases=[];
+reset();behavior.append="lost";
+let result=await processJob(claim());
+assert.equal(result.status,"succeeded");
+assert.deepEqual(calls,["verify","append-result","receipt-read","finish"]);
+cases.push({case:"append acknowledgement lost after exact owner write",calls:[...calls],result:result.status});
+reset();behavior.finish="lost";
+result=await processJob(claim());
+assert.equal(result.status,"succeeded");assert.equal(result.completion_source,"owner_row_readback");
+assert.deepEqual(calls,["verify","append-result","finish","owner-read"]);
+cases.push({case:"finish acknowledgement lost after actual stored owner result",calls:[...calls],result:result.status});
+reset();behavior.append="conflict";
+result=await processJob(claim());assert.equal(result.status,"completion_unknown");
+assert.deepEqual(calls,["verify","append-result","receipt-read"]);
+cases.push({case:"duplicate ID without payload equality cannot finish",calls:[...calls],result:result.status});
+reset();behavior.append="drop";
+result=await processJob(claim());assert.equal(result.status,"completion_unknown");
+assert.deepEqual(calls,["verify","append-result","receipt-read"]);
+cases.push({case:"missing receipt after append failure remains unknown, no second append or finish",calls:[...calls],result:result.status});
+reset();behavior.finish="drop";
+result=await processJob(claim());assert.equal(result.status,"completion_unknown");
+assert.deepEqual(calls,["verify","append-result","finish","owner-read"]);
+behavior={};calls=[];
+const next=await processJob(claim("ledger_verify",2,{}));
+assert.equal(next.status,"reconciliation_required");assert.deepEqual(calls,["history-read"]);
+cases.push({case:"new claim after successful operation receipt and unacknowledged finish: no duplicate compute",calls:[...calls],result:next.status});
+reset();behavior.finish="drop";failFeed=feedPairs[1][0];
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"completion_unknown");
+assert.equal(feedCalls.length,5);
+const partial=ledger.find(r=>r.event_type==="autonomous_job_result").payload.result_summary;
+assert.equal(partial.status,"recovery_pending");assert.equal(partial.new_items,4);
+behavior={};calls=[];feedCalls=[];failFeed=null;
+result=await processJob(claim("news_collect",2,{}));
+assert.equal(result.status,"succeeded");assert.deepEqual(feedCalls,[feedPairs[1][0]]);
+assert.equal(result.result.new_items,5);assert.equal(result.result.attempt_new_items,1);assert.equal(result.result.reused_prior_attempt,1);
+assert.equal(ledger.filter(r=>r.event_type==="news_item_collected").length,5);
+assert.deepEqual(calls,["history-read","append-result","finish"]);
+cases.push({case:"partial-result receipt retained but row finish absent: recover exact previous result and retry only failed source",calls:[...calls],feed_requests:feedCalls.length,cumulative_items:result.result.new_items,result:result.status});
+reset();
+const current=claim("ledger_verify",2,{});
+ledger.push({scope_id:current.scope_id,evidence_id:"worker-job-1-attempt-2",event_type:"autonomous_job_result",entry_hash:"a".repeat(64),
+ payload:{evidence_id:"worker-job-1-attempt-2",job_id:1,job_key:current.job_key,job_type:current.job_type,status:"recovery_pending",worker_id:"synthetic-worker"}});
+result=await processJob(current);
+assert.equal(result.status,"reconciliation_required");assert.deepEqual(calls,["history-read"]);
+cases.push({case:"already-recorded current attempt is not re-executed",calls:[...calls],result:result.status});
+reset();result=await processJob(claim("unknown-job"));
+assert.equal(result.status,"recovery_pending");assert.deepEqual(calls,["finish"]);
+cases.push({case:"actual operation exception before returned result follows existing failure finish",calls:[...calls],result:result.status});
+reset();behavior.itemLostSource=feedPairs[1][0];
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"succeeded");
+assert.equal(result.result.new_items,5);
+assert.equal(result.result.attempt_new_items,5);
+assert.equal(ledger.filter(r=>r.event_type==="news_item_collected").length,5);
+assert.equal(calls.filter(c=>c==="item-read").length,1);
+cases.push({case:"exact item committed before append acknowledgement loss",result:result.status});
+reset();behavior.itemLostSource=feedPairs[1][0];behavior.itemRead="drop";
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"recovery_pending");assert.equal(result.result.new_items,4);
+assert.equal(ledger.filter(r=>r.event_type==="news_item_collected").length,5);
+const retainedPrior=structuredClone(result.result);
+behavior={};feedCalls=[];
+result=await processJob(claim("news_collect",2,retainedPrior));
+assert.equal(result.status,"succeeded");assert.deepEqual(feedCalls,[feedPairs[1][0]]);
+assert.equal(result.result.new_items,5);assert.equal(result.result.attempt_new_items,0);
+assert.equal(result.result.attempt_recovered_items,1);
+assert.equal(ledger.filter(r=>r.event_type==="news_item_collected").length,5);
+cases.push({case:"lost item remains owned by original attempt and is recovered on selected retry",result:result.status});
+reset();behavior.itemLostSource=feedPairs[1][0];behavior.itemRead="drop";
+result=await processJob(claim("news_collect"));
+const priorPartial=structuredClone(result.result);
+const unrelated=ledger.find(r=>r.event_type==="news_item_collected"&&r.payload.source===feedPairs[1][0]);
+delete unrelated.payload.news_job_origin;
+behavior={};feedCalls=[];
+result=await processJob(claim("news_collect",2,priorPartial));
+assert.equal(result.status,"succeeded");assert.deepEqual(feedCalls,[feedPairs[1][0]]);
+assert.equal(result.result.new_items,4);assert.equal(result.result.attempt_recovered_items,0);
+cases.push({case:"legacy duplicate without same-job evidence is not counted as this job's result",result:result.status});
+console.log(JSON.stringify({classification:"ACTUAL_EDGE_PER_JOB_SOURCE_SYNTHETIC_OWNER_RPC_AND_TRANSPORT",
+ count:cases.length,cases,live_deno_runtime:false,remote_db:false,external_network:false,production:false},null,2));

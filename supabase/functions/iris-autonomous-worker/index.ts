@@ -87,11 +87,39 @@ async function verifyLedger(scope: string) {
   }
   return { valid: true, entries: rows.length, head: previous };
 }
-async function collectNews(scope: string, maxItems = 10) {
-  const collected: Record<string, unknown>[] = [];
+type NewsItem = Record<string, unknown>;
+type NewsJobOrigin = { job_id: string; job_key: string; attempt: number };
+
+function newsItemOrigin(job: any): NewsJobOrigin {
+  return { job_id: String(job.id), job_key: job.job_key, attempt: job.attempts };
+}
+
+async function readNewsItem(scope: string, payload: NewsItem, origin: NewsJobOrigin, sameAttempt: boolean) {
+  const { data: row, error } = await admin.from("iris_evidence_ledger")
+    .select("event_type,entry_hash,payload").eq("scope_id", scope)
+    .eq("evidence_id", payload.evidence_id).maybeSingle();
+  if (error) throw error;
+  const stored = row?.payload, previous = stored?.news_job_origin;
+  if (row?.event_type !== "news_item_collected" || !/^[0-9a-f]{64}$/.test(row.entry_hash ?? "") ||
+      !previous || previous.job_id !== origin.job_id || previous.job_key !== origin.job_key ||
+      !Number.isInteger(previous.attempt) || previous.attempt < 1 ||
+      stored.evidence_id !== payload.evidence_id || stored.source !== payload.source ||
+      stored.feed_url !== payload.feed_url || stored.url !== payload.url) return null;
+  if (sameAttempt ? previous.attempt !== origin.attempt || stable(stored) !== stable(payload)
+                  : previous.attempt >= origin.attempt) return null;
+  return stored;
+}
+
+async function collectNews(scope: string, maxItems: number, selectedSources: readonly string[],
+                           origin: NewsJobOrigin, recovering: boolean) {
+  if (!Array.isArray(selectedSources) || !selectedSources.length ||
+      selectedSources.some((name) => !FEEDS.some(([known]) => known === name)) ||
+      new Set(selectedSources).size !== selectedSources.length) throw new Error("NEWS_SELECTED_SOURCES_INVALID");
+  const collected: NewsItem[] = [], recovered: NewsItem[] = [];
   const errors: Record<string, string>[] = [];
   const counts: Record<string, number> = {};
-  for (const [source, url] of FEEDS) {
+  for (const source of selectedSources) {
+    const url = FEEDS.find(([name]) => name === source)![1];
     try {
       const response = await fetch(url, {
         headers: { "User-Agent": "IRIS-News-Collector/1.1 (+https://iris-core-runtime.onrender.com)", "Accept": "application/rss+xml, application/atom+xml, application/xml, text/xml, */*" },
@@ -109,9 +137,33 @@ async function collectNews(scope: string, maxItems = 10) {
           source, feed_url: url, title: item.title.slice(0, 500), url: item.link.slice(0, 2000),
           published: item.published.slice(0, 100), summary: item.summary,
           collected_at: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+          news_job_origin: origin,
         };
-        const saved = await appendEvidence(scope, "news_item_collected", payload);
-        if (!saved?.duplicate) { collected.push(payload); count++; }
+        let saved;
+        try {
+          saved = await appendEvidence(scope, "news_item_collected", payload);
+        } catch (writeError) {
+          // Commit may have happened before the reply was lost. Only use our
+          // own exact persisted payload; never re-append to guess the outcome.
+          const exact = await readNewsItem(scope, payload, origin, true);
+          if (!exact) throw writeError;
+          collected.push(exact); count++;
+          continue;
+        }
+        if (saved?.duplicate === true) {
+          if (recovering) {
+            // The same ID may be an older, unrelated collection. Attribute only
+            // a previous, explicitly identified attempt of THIS scoped job.
+            const retained = await readNewsItem(scope, payload, origin, false);
+            if (retained) recovered.push(retained);
+          }
+        } else {
+          const acknowledged = saved?.event_type === "news_item_collected" &&
+            /^[0-9a-f]{64}$/.test(saved.entry_hash ?? "") && stable(saved.payload) === stable(payload);
+          const exact = acknowledged ? payload : await readNewsItem(scope, payload, origin, true);
+          if (!exact) throw new Error("NEWS_ITEM_APPEND_UNRESOLVED");
+          collected.push(exact); count++;
+        }
       }
       counts[source] = count;
     } catch (error) {
@@ -122,11 +174,194 @@ async function collectNews(scope: string, maxItems = 10) {
   return {
     status: errors.length ? "recovery_pending" : "collected",
     partial_success: collected.length > 0,
-    source_count: FEEDS.length, feeds: counts, new_items: collected.length,
-    items: collected, errors,
+    source_count: selectedSources.length, feeds: counts, new_items: collected.length,
+    items: collected, recovered_items: recovered, errors,
     recovery: errors.length ? { retryable: true, failed_sources: errors.map((e) => e.source) } : null,
     storage: "Supabase append-only evidence ledger",
   };
+}
+
+// Same existing claim/finish owner. Never use caller-supplied feed URLs or
+// assume that Python and Edge catalogs (names or endpoints) are interchangeable.
+function newsMarker(job: any, maxItems: number, attempt: number) {
+  return { job_id: String(job.id), job_key: job.job_key, scope_id: job.scope_id,
+    attempt, catalog: Object.fromEntries(FEEDS), max_items_per_feed: maxItems };
+}
+function priorNewsResult(job: any, maxItems: number) {
+  const p = job.result, attempt = job.attempts;
+  const catalog: Record<string, string> = Object.fromEntries(FEEDS);
+  if (job.status !== "recovering" || !Number.isInteger(attempt) || attempt < 2 ||
+      !p || typeof p !== "object" || p.status !== "recovery_pending" ||
+      !p.news_attempt || stable(p.news_attempt) !== stable(newsMarker(job, maxItems, attempt - 1))) return null;
+  const failed = p.recovery?.failed_sources, errors = p.errors, feeds = p.feeds, items = p.items;
+  if (p.recovery?.retryable !== true || p.source_count !== FEEDS.length ||
+      !Array.isArray(failed) || !failed.length ||
+      failed.some((n) => typeof n !== "string" || !Object.hasOwn(catalog, n)) ||
+      new Set(failed).size !== failed.length ||
+      !Array.isArray(errors) || errors.some((e) => !e || typeof e !== "object") ||
+      stable(errors.map((e) => e.source)) !== stable(failed) ||
+      !feeds || typeof feeds !== "object" || Array.isArray(feeds) ||
+      stable(Object.keys(feeds).sort()) !== stable(Object.keys(catalog).sort()) ||
+      Object.values(feeds).some((n) => !Number.isInteger(n) || Number(n) < 0) ||
+      !Array.isArray(items) ||
+      items.some((i) => !i || typeof i.evidence_id !== "string" ||
+        !Object.hasOwn(catalog, i.source) || i.feed_url !== catalog[i.source]) ||
+      new Set(items.map((i) => i.evidence_id)).size !== items.length ||
+      p.new_items !== items.length) return null;
+  return p;
+}
+async function collectJobNews(job: any) {
+  const maxItems = Math.max(1, Math.min(Number(job.payload?.max_items_per_feed ?? 10), 30));
+  const prior = priorNewsResult(job, maxItems);
+  const selected: string[] = prior ? prior.recovery.failed_sources : FEEDS.map(([name]) => name);
+  const current = await collectNews(job.scope_id, maxItems, selected, newsItemOrigin(job), job.status === "recovering");
+  const cumulative = new Map<string, Record<string, unknown>>();
+  for (const item of [...(prior?.items ?? []), ...current.recovered_items, ...current.items]) {
+    const id = String(item.evidence_id);
+    if (!cumulative.has(id)) cumulative.set(id, item);
+  }
+  const items = [...cumulative.values()];
+  const counts: Record<string, number> = Object.fromEntries(FEEDS.map(([name]) => [name, 0]));
+  for (const item of items) counts[String(item.source)]++;
+  return { ...current, source_count: FEEDS.length, feeds: counts, new_items: items.length, items,
+    partial_success: Boolean(current.errors.length && items.length),
+    news_attempt: newsMarker(job, maxItems, job.attempts),
+    attempted_sources: selected, attempt_feeds: current.feeds, attempt_new_items: current.new_items,
+    attempt_recovered_items: current.recovered_items.length,
+    reused_prior_attempt: prior ? job.attempts - 1 : null };
+}
+
+// Existing scoped job/receipt identity, using the service-role reads already
+// available to this worker. No new SQL RPC or database authority.
+const successStatus: Record<string, string> = { news_collect: "collected", ledger_verify: "verified" };
+function resultEvidence(job: any, workerId: string, result: any) {
+  return { evidence_id: "worker-job-" + job.id + "-attempt-" + job.attempts,
+    job_id: job.id, job_key: job.job_key, job_type: job.job_type,
+    status: result.status, result_summary: result.status === "collected"
+      ? { new_items: result.new_items, feeds: result.feeds } : result,
+    worker_id: workerId };
+}
+function identityMatches(row: any, job: any) {
+  return row && String(row.id) === String(job.id) && row.scope_id === job.scope_id &&
+    row.job_key === job.job_key && row.job_type === job.job_type && row.attempts === job.attempts;
+}
+function receiptMatches(row: any, payload: any) {
+  return row?.event_type === "autonomous_job_result" && typeof row.entry_hash === "string" &&
+    /^[0-9a-f]{64}$/.test(row.entry_hash) && stable(row.payload) === stable(payload);
+}
+async function readExactReceipt(job: any, payload: any) {
+  const { data, error } = await admin.from("iris_evidence_ledger")
+    .select("event_type,entry_hash,payload").eq("scope_id", job.scope_id)
+    .eq("evidence_id", payload.evidence_id).maybeSingle();
+  if (error) throw error;
+  return receiptMatches(data, payload);
+}
+async function assureResultReceipt(job: any, workerId: string, result: any) {
+  const payload = resultEvidence(job, workerId, result);
+  try {
+    const saved = await appendEvidence(job.scope_id, "autonomous_job_result", payload);
+    if (receiptMatches(saved, payload)) return true;
+  } catch { /* Append response loss does not mean the append failed. */ }
+  // An existing append RPC reports duplicates by ID, not content equality.
+  // Resolve the exact receipt once, never re-append to guess its outcome.
+  try { return await readExactReceipt(job, payload); }
+  catch { return false; }
+}
+function expectedFinish(job: any, result: any, message: string | null) {
+  return message === null && result.status !== "recovery_pending" ? "succeeded" :
+    job.attempts < job.max_attempts ? "recovery_pending" : "recovery_failed";
+}
+function finishMatches(row: any, job: any, result: any, message: string | null) {
+  return identityMatches(row, job) && row.status === expectedFinish(job, result, message) &&
+    row.locked_by === null &&
+    (message !== null ? row.last_error === message.slice(0, 2000) :
+      row.last_error === null || (result.status === "recovery_pending" && row.last_error === "RECOVERY_REQUIRED")) &&
+    stable(row.result) === stable(result);
+}
+async function finishOnce(job: any, workerId: string, result: any, message: string | null, started: number) {
+  const item = { job_id: job.id, job_type: job.job_type };
+  try {
+    const { data, error } = await admin.rpc("iris_finish_autonomous_job", {
+      p_job_id: job.id, p_worker_id: workerId, p_result: result,
+      p_error: message, p_duration_ms: Date.now() - started,
+    });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!error && finishMatches(row, job, result, message))
+      return { ...item, status: row.status, completion_source: "owner_finish_response", result };
+  } catch { /* Owner may have committed before the response was lost. */ }
+  try {
+    const { data, error } = await admin.from("iris_autonomous_jobs")
+      .select("id,scope_id,job_key,job_type,attempts,status,locked_by,last_error,result")
+      .eq("scope_id", job.scope_id).eq("id", job.id).eq("job_key", job.job_key).maybeSingle();
+    if (!error && finishMatches(data, job, result, message))
+      return { ...item, status: data.status, completion_source: "owner_row_readback", result };
+  } catch { /* Unknown completion remains unknown. */ }
+  // Never call finish again with a failure after a computed result.
+  return { ...item, status: "completion_unknown" };
+}
+async function historyForRecovery(job: any) {
+  if (job.status !== "recovering" || !Number.isInteger(job.attempts) || job.attempts < 2)
+    return { job, status: "continue" };
+  const previousIds = Array.from({length: job.attempts - 1}, (_, i) => "worker-job-" + job.id + "-attempt-" + (i + 1));
+  const currentId = "worker-job-" + job.id + "-attempt-" + job.attempts;
+  const ids = [...previousIds, currentId];
+  const { data, error } = await admin.from("iris_evidence_ledger")
+    .select("evidence_id,event_type,entry_hash,payload").eq("scope_id", job.scope_id).in("evidence_id", ids);
+  if (error) throw error;
+  let prior = null;
+  for (const row of data ?? []) {
+    const p = row.payload;
+    if (row.event_type !== "autonomous_job_result" || !p ||
+        !ids.includes(row.evidence_id) || p.evidence_id !== row.evidence_id ||
+        String(p.job_id) !== String(job.id) || p.job_key !== job.job_key || p.job_type !== job.job_type ||
+        typeof p.worker_id !== "string" || !p.worker_id ||
+        typeof row.entry_hash !== "string" || !/^[0-9a-f]{64}$/.test(row.entry_hash))
+      return { job, status: "reconciliation_required" };
+    if (row.evidence_id === currentId || p.status === successStatus[job.job_type])
+      // Older successful operation receipt != proven completion of this attempt.
+      // Legacy news success summary cannot reconstruct raw output.
+      return { job, status: "reconciliation_required" };
+    if (p.status !== "recovery_pending") return { job, status: "reconciliation_required" };
+    if (job.job_type === "news_collect" && row.evidence_id === previousIds[previousIds.length - 1]) {
+      // Legacy Edge recovery event already stores the complete partial result.
+      // R61 marker validates that result for this exact previous attempt.
+      const maxItems = Math.max(1, Math.min(Number(job.payload?.max_items_per_feed ?? 10), 30));
+      const candidate = { ...job, result: p.result_summary };
+      if (priorNewsResult(candidate, maxItems)) prior = p.result_summary;
+    }
+  }
+  if (prior) {
+    const maxItems = Math.max(1, Math.min(Number(job.payload?.max_items_per_feed ?? 10), 30));
+    const current = priorNewsResult(job, maxItems);
+    if (current && stable(current) !== stable(prior)) return { job, status: "reconciliation_required" };
+    if (!current) return { job: { ...job, result: prior }, status: "continue" };
+  }
+  // Absent history is not proof of no effect; registered recovery behavior is
+  // unchanged where no conflicting or completed receipt was observed.
+  return { job, status: "continue" };
+}
+async function processClaimedJob(originalJob: any, workerId: string) {
+  const item = { job_id: originalJob.id, job_type: originalJob.job_type };
+  let job = originalJob;
+  try {
+    const history = await historyForRecovery(job);
+    if (history.status !== "continue") return { ...item, status: history.status };
+    job = history.job;
+  } catch { return { ...item, status: "history_unavailable" }; }
+  const started = Date.now();
+  let result: Record<string, unknown>;
+  try {
+    if (job.job_type === "news_collect") result = await collectJobNews(job);
+    else if (job.job_type === "ledger_verify") result = { status: "verified", verification: await verifyLedger(job.scope_id) };
+    else throw new Error("UNKNOWN_AUTONOMOUS_JOB_TYPE:" + job.job_type);
+  } catch (error) {
+    return await finishOnce(job, workerId, { status: "recovery_pending" }, String(error).slice(0, 1800), started);
+  }
+  // Operation returned. Keep receipt/finish acknowledgement uncertainty
+  // separate from execution failure. The original lease recovery remains.
+  if (!await assureResultReceipt(job, workerId, result))
+    return { ...item, status: "completion_unknown" };
+  return await finishOnce(job, workerId, result, null, started);
 }
 
 Deno.serve(async (req: Request) => {
@@ -166,40 +401,9 @@ Deno.serve(async (req: Request) => {
     if (error) { jobs.push({ status: "recovery_pending", error: error.message }); break; }
     const job = Array.isArray(data) ? data[0] : data;
     if (!job) break;
-    const jobStarted = Date.now();
-    try {
-      let result: Record<string, unknown>;
-      if (job.job_type === "news_collect") {
-        result = await collectNews(job.scope_id, Number(job.payload?.max_items_per_feed ?? 10));
-      } else if (job.job_type === "ledger_verify") {
-        result = { status: "verified", verification: await verifyLedger(job.scope_id) };
-      } else {
-        throw new Error("UNKNOWN_AUTONOMOUS_JOB_TYPE:" + job.job_type);
-      }
-      await appendEvidence(job.scope_id, "autonomous_job_result", {
-        evidence_id: "worker-job-" + job.id + "-attempt-" + job.attempts,
-        job_id: job.id, job_key: job.job_key, job_type: job.job_type,
-        status: result.status, result_summary: result.status === "collected"
-          ? { new_items: result.new_items, feeds: result.feeds }
-          : result,
-        worker_id: workerId,
-      });
-      const { data: finished, error: finishError } = await admin.rpc("iris_finish_autonomous_job", {
-        p_job_id: job.id, p_worker_id: workerId, p_result: result, p_error: null,
-        p_duration_ms: Date.now() - jobStarted,
-      });
-      if (finishError) throw finishError;
-      jobs.push({ job_id: job.id, job_type: job.job_type, status: finished?.status, result });
-    } catch (error) {
-      const message = String(error).slice(0, 1800);
-      const { data: finished, error: finishError } = await admin.rpc("iris_finish_autonomous_job", {
-        p_job_id: job.id, p_worker_id: workerId, p_result: { status: "recovery_pending" },
-        p_error: message, p_duration_ms: Date.now() - jobStarted,
-      });
-      jobs.push({ job_id: job.id, job_type: job.job_type, status: finished?.status ?? "recovery_pending", error: message, finish_error: finishError?.message });
-    }
+    jobs.push(await processClaimedJob(job, workerId));
   }
-  const hasRecovery = jobs.some((j) => ["recovery_pending", "recovery_failed"].includes(String(j.status)));
+  const hasRecovery = jobs.some((j) => ["recovery_pending", "recovery_failed", "completion_unknown", "reconciliation_required", "history_unavailable"].includes(String(j.status)));
   const summary = {
     status: hasRecovery ? "recovery_pending" : jobs.length ? "processed" : "idle",
     run_id: run.run_id, worker_id: workerId, scheduled: scheduled.length,

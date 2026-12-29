@@ -10,6 +10,7 @@ on:
       - "continuity_kernel/**"
       - "tests/**"
       - "supabase/functions/iris-runtime-gateway/**"
+      - "supabase/functions/iris-autonomous-worker/**"
       - "docs/CONTINUITY-KERNEL-INTEGRATION.md"
       - "requirements.txt"
       - ".github/workflows/ci.yml"
@@ -40,3 +41,5 @@ jobs:
         run: |
           node tests/test_gateway_pagination.mjs
           node tests/test_gateway_actions_auth.mjs
+      - name: Verify autonomous worker receipt and recovery behavior
+        run: node tests/test_edge_worker_recovery.mjs

@@ -7,7 +7,7 @@ from .evidence import EvidenceLedger
 from .security import exclusive_lock
 from .local_agent_output import recover_local_output
 from .supabase_http import SupabaseHttpEvidenceLedger
-from .remote_result import read_result_events, recover_remote_output
+from .remote_result import read_result_events, recover_remote_output, resolve_remote_agent_request
 
 RUN = re.compile(r"openai-run-[0-9a-f]{32}\Z")
 TRACE = re.compile(r"iris-trace-[0-9a-f]{32}\Z")
@@ -68,8 +68,21 @@ def resolve_agent_attempt(ledger: Any, request_id: str, run_id: str | None=None)
     """Existing authorized owner only. Metadata resolution, no compute, no writes."""
     if not _valid_request(request_id) or (run_id is not None and not _valid_run(run_id)):
         raise RuntimeGuardError("AGENT_ATTEMPT_IDENTITY_INVALID")
-    if isinstance(ledger, SupabaseHttpEvidenceLedger) and run_id is not None:
-        _, rows = read_result_events(ledger,"agent",run_id,request_id)
+    if isinstance(ledger, SupabaseHttpEvidenceLedger):
+        if run_id is None:
+            count, identities = resolve_remote_agent_request(ledger, request_id)
+            if count == 0:
+                return {"status":"ATTEMPT_NOT_RECORDED","effect_authorized":False,
+                        "association_scope":"EXACT_REQUEST_METADATA"}
+            if count > 1:
+                return {"status":"AMBIGUOUS_REQUEST","run_ids":identities,"run_count":count,
+                        "run_ids_complete":count == len(identities),"effect_authorized":False}
+            run_id = identities[0]
+            _, rows = read_result_events(ledger,"agent",run_id,request_id)
+            if not rows:
+                raise RuntimeGuardError("AGENT_REQUEST_ASSOCIATION_READBACK_FAILED")
+        else:
+            _, rows = read_result_events(ledger,"agent",run_id,request_id)
         # Exact pair lookup covers these two identifiers, not the full chain
         # or an unbounded request-wide search for other attempts.
         complete = True
@@ -138,7 +151,7 @@ def resolve_agent_attempt(ledger: Any, request_id: str, run_id: str | None=None)
     return {"status":status,"run_id":run_id,"completion":cp,"effect_authorized":False}
 
 def recover_agent_attempt_output(workspace, ledger, request_id, run_id=None):
-    """Private local owner consumer; no raw remote access or new API route."""
+    """Private owner consumer; no provider execution or new public API route."""
     resolved=resolve_agent_attempt(ledger,request_id,run_id)
     if resolved["status"] not in ("REGISTERED_COMPLETION_RECORDED","LEGACY_COMPLETION_RECORDED"):
         return resolved

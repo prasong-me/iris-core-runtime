@@ -15,6 +15,34 @@ from .supabase_http import SupabaseHttpEvidenceLedger
 INTEGRITY = "exact_event_hash_and_previous_link"
 
 
+REQUEST_ASSOCIATION_INTEGRITY = "exact_request_association_and_candidate_event_hash_links"
+
+
+def resolve_remote_agent_request(ledger, request_id):
+    """Exact request association in owner snapshot, not recent-window inference."""
+    if not isinstance(ledger, SupabaseHttpEvidenceLedger):
+        raise RuntimeGuardError("REMOTE_RESULT_OWNER_UNBOUND")
+    if not isinstance(request_id, str) or not request_id.strip():
+        raise RuntimeGuardError("RESULT_IDENTITY_REQUIRED")
+    from urllib.parse import quote
+    data = ledger.client.request("POST", "/runtime-results/" + quote(ledger.scope_id, safe=""), {
+        "operation": "resolve_agent_request", "kind": "agent", "request_id": request_id,
+    })
+    if not isinstance(data, dict):
+        raise RuntimeGuardError("REMOTE_AGENT_REQUEST_ASSOCIATION_UNVERIFIED")
+    run_ids, run_count = data.get("run_ids"), data.get("run_count")
+    if (data.get("scope_id") != ledger.scope_id or data.get("kind") != "agent"
+            or data.get("request_id") != request_id or data.get("verification") != {
+                "valid": True, "integrity": REQUEST_ASSOCIATION_INTEGRITY, "full_chain_verified": False}
+            or type(run_count) is not int or run_count < 0 or not isinstance(run_ids, list)
+            or len(run_ids) != min(run_count, 2)
+            or any(not isinstance(run, str) or not re.fullmatch(r"openai-run-[0-9a-f]{32}", run) for run in run_ids)
+            or len(set(run_ids)) != len(run_ids)
+            or data.get("run_ids_complete") is not (run_count == len(run_ids))):
+        raise RuntimeGuardError("REMOTE_AGENT_REQUEST_ASSOCIATION_UNVERIFIED")
+    return run_count, sorted(run_ids)
+
+
 def _request(ledger: SupabaseHttpEvidenceLedger, operation: str, kind: str,
              identity: str, request_id: str | None = None, **fields):
     if not isinstance(ledger, SupabaseHttpEvidenceLedger):

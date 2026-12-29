@@ -44,6 +44,27 @@ def resolve_checkpoint(scope_id: str, records: list[dict[str, Any]], receipt: di
             "count": len(records), "head": records[-1]["entry_hash"]}
 
 
+def find_work_receipt(scope_id: str, records: list[dict[str, Any]], work_id: str):
+    """Resolve a unique work ID against a complete verified owner snapshot."""
+    if not isinstance(work_id, str) or not work_id.strip() or len(work_id) > 160:
+        raise RuntimeGuardError("CK_WORK_ID_INVALID")
+    matches = [record for record in records if record["checkpoint"].get("work_id") == work_id]
+    if len(matches) > 1:
+        raise RuntimeGuardError("CK_WORK_RECEIPT_AMBIGUOUS")
+    return checkpoint_receipt(scope_id, matches[0]) if matches else None
+
+
+def resolve_work_checkpoint(scope_id: str, records: list[dict[str, Any]], work_id: str):
+    """Read existing owner data only. No observation authorizes reexecution."""
+    receipt = find_work_receipt(scope_id, records, work_id)
+    if receipt is None:
+        return {"lookup_status": "OWNER_RECORD_NOT_FOUND", "scope_id": scope_id,
+                "work_id": work_id, "valid": True, "count": len(records),
+                "head": records[-1]["entry_hash"] if records else GENESIS_HASH}
+    return {"lookup_status": "OWNER_RECORD_MATCHED",
+            **resolve_checkpoint(scope_id, records, receipt)}
+
+
 def checkpoint_window(scope_id: str, records: list[dict[str, Any]], limit: int):
     window = records[-max(1, min(int(limit), 100)):]
     return {"scope_id": scope_id, "valid": True, "count": len(records),
@@ -111,6 +132,11 @@ class CheckpointLedger:
         with exclusive_lock(self.lock_path):
             records = self._read_verified()
         return resolve_checkpoint(self.scope_id, records, receipt)
+
+    def read_work_checkpoint(self, work_id: str):
+        with exclusive_lock(self.lock_path):
+            records = self._read_verified()
+        return resolve_work_checkpoint(self.scope_id, records, work_id)
 
 
 def get_checkpoint_ledger(workspace: Path, scope_id: str = "default"):

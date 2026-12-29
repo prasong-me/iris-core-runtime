@@ -16,7 +16,7 @@ function snapshot(id,{scope="lab",partial=false,startedOnly=false,noMatch=false,
 }
 function harness(file,initial){
  const nodes=new Map(), calls=[], queue=[];
- function el(id){if(!nodes.has(id))nodes.set(id,{value:initial[id]||"",textContent:"",className:"",disabled:false,style:{},addEventListener(){},replaceChildren(){},append(){},focus(){}});return nodes.get(id)}
+ function el(id){if(!nodes.has(id))nodes.set(id,{value:initial[id]||"",textContent:"",className:"",disabled:false,style:{},addEventListener(){},replaceChildren(){},append(){},focus(){},select(){this.wasSelected=true}});return nodes.get(id)}
  const location={protocol:"https:",origin:"https://synthetic.invalid",pathname:"/command.html",search:""};
  const ctx=vm.createContext({document:{getElementById:el,createElement:()=>el("dummy"),querySelectorAll:()=>[]},
   window:{location,addEventListener(){}},location,navigator:{},crypto:webcrypto,URL,URLSearchParams,btoa,Uint8Array,TextEncoder,AbortController,setTimeout,clearTimeout,
@@ -144,4 +144,29 @@ await mobile.run(toImport("not json"));
 assert.equal(mobile.el("actions-receipt-details").hidden,true);
 assert.equal(mobile.calls.length,callsBeforeImport);
 passes.push("actual Actions metadata contract imports locally; rejects cross-scope, corrupt, extra and unsafe fields; no network or automatic dispatch");
-console.log(JSON.stringify({status:"PASS",count:passes.length,cases:passes,scope:"actual R60 client scripts in local Node VM, synthetic snapshot/transport/service-worker only, no production or network"},null,2));
+
+// Actual mobile navigation implementation uses a static public URL regardless of
+// in-memory credentials, receipts, or OAuth callback query. No OS calls claimed.
+const publicNavigation="https://prasong-me.github.io/iris-core-runtime/command.html#actions";
+mobile.el("ios-navigation-url").value="https://example.invalid/?token=fixture";
+const beforeNavigation=mobile.calls.length;
+await mobile.run("accessToken='fixture-private-token';refreshToken='fixture-private-refresh';location.search='?code=fixture-private-code';globalThis.shared=[];globalThis.copied=[];navigator.share=async d=>shared.push(d);navigator.canShare=()=>true;navigator.clipboard={writeText:async s=>copied.push(s)}");
+await mobile.run("shareIosNavigation()");
+assert.deepEqual(JSON.parse(mobile.run("JSON.stringify(shared)")),[{title:"IRIS — GitHub Actions Console",url:publicNavigation}]);
+await mobile.run("copyIosNavigation()");
+assert.deepEqual(JSON.parse(mobile.run("JSON.stringify(copied)")),[publicNavigation]);
+assert.equal(mobile.el("ios-navigation-url").value,publicNavigation);
+await mobile.run("navigator.share=async()=>{throw Object.assign(new Error('cancel'),{name:'AbortError'})};shareIosNavigation()");
+assert.match(mobile.el("ios-navigation-status").textContent,/ยกเลิก/);
+await mobile.run("delete navigator.share;shareIosNavigation()");
+assert.match(mobile.el("ios-navigation-status").textContent,/ไม่พร้อม/);
+await mobile.run("navigator.clipboard={writeText:async()=>{throw new Error('unavailable')}};copyIosNavigation()");
+assert.equal(mobile.el("ios-navigation-url").wasSelected,true);
+assert.equal(mobile.el("ios-navigation-url").value,publicNavigation);
+assert.equal(mobile.calls.length,beforeNavigation);
+const html=readFileSync(root+"/web/command.html","utf8");
+assert.match(html,/id="actions"/);assert.match(html,/id="receipt-import"/);
+assert.match(html,/id="ios-navigation-url"[^>]*readonly/);
+assert(html.includes(publicNavigation));
+passes.push("fixed public navigation only; Web Share capability/cancel and clipboard fallback; no credential, owner receipt, network or dispatch");
+console.log(JSON.stringify({status:"PASS",count:passes.length,cases:passes,scope:"actual client scripts in local Node VM, synthetic snapshot/transport/service-worker and browser API only, no iOS/production/network"},null,2));

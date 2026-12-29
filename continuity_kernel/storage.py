@@ -13,7 +13,10 @@ from urllib.parse import quote
 from iris_core_runtime.errors import RuntimeGuardError
 from iris_core_runtime.supabase_http import SupabaseHttpClient
 
-from .state import GENESIS_HASH, checkpoint_receipt, checkpoint_window, resolve_checkpoint
+from .state import (
+    GENESIS_HASH, checkpoint_receipt, checkpoint_window, find_work_receipt,
+    resolve_checkpoint, resolve_work_checkpoint,
+)
 
 
 class SupabaseHttpCheckpointLedger:
@@ -87,9 +90,8 @@ class SupabaseHttpCheckpointLedger:
     def find_work_receipt(self, work_id: str):
         """Recovery only: absence is established from the complete owner chain."""
         records = self._read_verified()
-        matches = [record for record in records if record["checkpoint"].get("work_id") == work_id]
-        if len(matches) > 1:
-            raise RuntimeGuardError("CK_WORK_RECEIPT_AMBIGUOUS")
-        if not matches:
-            return None
-        return checkpoint_receipt(self.scope_id, matches[0])
+        return find_work_receipt(self.scope_id, records, work_id)
+
+    def read_work_checkpoint(self, work_id: str):
+        # Match and resolve from one owner-verified snapshot, never two queries.
+        return resolve_work_checkpoint(self.scope_id, self._read_verified(), work_id)

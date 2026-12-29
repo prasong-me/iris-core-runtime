@@ -22,7 +22,7 @@ from .tools import ToolContext, build_catalog, dispatch_config
 from .oauth import OAuthStore, create_oauth_router, _require_consent
 from .behavior import behavior_report, ingest_behavior_event
 from .news import collect_news, read_news
-from .openai_runtime import execute_openai_agent
+from .openai_runtime import execute_openai_agent, configured_models
 
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
@@ -49,6 +49,7 @@ class OpenAIRunRequest(BaseModel):
     scope_id: str = Field(default="default", min_length=1, max_length=64)
     evidence_id: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
     input: str = Field(min_length=1, max_length=20000)
+    model: str | None = Field(default=None, min_length=1, max_length=160)
     allow_dispatch: bool = False
     max_turns: int = Field(default=8, ge=1, le=12)
     max_dispatch_calls: int = Field(default=4, ge=0, le=8)
@@ -79,7 +80,7 @@ class SummaryRequest(BaseModel):
 
 def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="IRIS Core Runtime API")
-    default_origins = "https://prasong-me.github.io,https://configuration-web.vercel.app"
+    default_origins = "https://prasong-me.github.io,https://configuration-web.vercel.app,https://iris-recovery-desk-29.workspace-890365.chatgpt.site"
     allowed_origins = [
         origin.strip()
         for origin in os.getenv("IRIS_CORS_ORIGINS", default_origins).split(",")
@@ -125,6 +126,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 raise RuntimeGuardError("LEDGER_CHAIN_INVALID")
             return {
                 "status": "ready",
+                "agent_models": list(configured_models()),
+                "agent_key_configured": bool(os.getenv("OPENAI_API_KEY", "").strip()),
                 "storage_backend": storage_backend_name(ledger),
                 "consent_gated": bool(os.getenv("IRIS_CONSENT_SECRET")),
                 "ledger": verification,
@@ -207,6 +210,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
     async def run_openai(request: OpenAIRunRequest) -> dict[str, Any]:
         """Run the OpenAI Agents SDK through IRIS-owned tools and persist read-back evidence."""
         scoped_workspace = _resolve_scope_workspace(runtime_workspace, request.scope_id)
+        if request.model is not None and request.model not in configured_models():
+            raise HTTPException(status_code=422, detail="MODEL_NOT_ALLOWED")
         try:
             return await execute_openai_agent(
                 scope_id=request.scope_id,
@@ -218,6 +223,7 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 allow_dispatch=request.allow_dispatch,
                 max_turns=request.max_turns,
                 max_dispatch_calls=request.max_dispatch_calls,
+                **({"requested_model": request.model} if request.model is not None else {}),
             )
         except RuntimeGuardError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc

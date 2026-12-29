@@ -24,6 +24,15 @@ from .tools import ToolContext, dispatch
 from continuity_kernel.agent_events import AgentLifecycleHooks, ShellEventRuntime, SHELL_COMMANDS
 
 
+def configured_models() -> tuple[str, ...]:
+    """Only explicit operator configuration, never catalog or provider requests."""
+    default = os.getenv("IRIS_OPENAI_MODEL", "").strip()
+    if not default:
+        return ()
+    extra = os.getenv("IRIS_OPENAI_MODELS", "").split(",")
+    return tuple(dict.fromkeys([default, *(m.strip() for m in extra if m.strip())]))
+
+
 async def execute_openai_agent(
     *,
     scope_id: str,
@@ -36,13 +45,18 @@ async def execute_openai_agent(
     max_turns: int = 8,
     max_dispatch_calls: int = 4,
     max_shell_calls: int = 4,
+    requested_model: str | None = None,
 ) -> dict[str, Any]:
     """Execute one bounded Agent run and verify its evidence write-back."""
     if not os.getenv("OPENAI_API_KEY", "").strip():
         raise RuntimeGuardError("OPENAI_API_KEY_REQUIRED")
-    model = os.getenv("IRIS_OPENAI_MODEL", "").strip()
-    if not model:
+    models = configured_models()
+    if not models:
         raise RuntimeGuardError("IRIS_OPENAI_MODEL_REQUIRED")
+
+    model = models[0] if requested_model is None else requested_model
+    if model not in models:
+        raise RuntimeGuardError("MODEL_NOT_ALLOWED")
 
     try:
         from agents import Agent, FunctionTool, RunConfig, RunHooks, Runner

@@ -103,6 +103,45 @@ await swFetch("https://synthetic.invalid/dispatch-readback.js");
 await new Promise(r=>setTimeout(r,1));
 assert.deepEqual(fetched,["https://synthetic.invalid/dispatch-readback.js"]);assert.deepEqual(cached,fetched);
 let activation;events.activate({waitUntil:p=>activation=p});await activation;
-assert.deepEqual(deleted,["iris-mobile-shell-v4"]);
+assert.deepEqual(deleted,["iris-mobile-shell-v4","iris-mobile-shell-v5"]);
 passes.push("service worker caches only static shell, bypasses all state/MCP/auth requests and preserves unrelated caches");
+// The metadata fields below are reconstructed from actual successful owner-readback
+// run 52480706547, job 162354563220; this is a deterministic local regression,
+// not another production invocation or a live owner verification.
+const ownerDelivery={
+ receipt:{scope_id:"github-actions-runtime",work_id:"gha-52480706547",sequence:2,
+  entry_hash:"33aef8916fb31260ed2b851ccd851e7e4e847b95fafc13e25d85bed48634d476"},
+ action_sha256:"d0ca2db814b4e5fa06c06a1b581bc6481121b792bf070a2b69825037a53768a0",
+ workflow_status:"EXECUTED_UNVERIFIED",action_status:"SUCCESS",independent_verifier:"NOT_CONFIGURED",
+ valid:true,count:2,head:"33aef8916fb31260ed2b851ccd851e7e4e847b95fafc13e25d85bed48634d476",
+ execution:"RESUMED_OWNER_RECORD_NO_REEXECUTION",
+ run_url:"https://github.com/prasong-me/iris-core-runtime/actions/runs/52480706547",
+ commit:"be05797d3aa76df9fb5b8d729acf01a2fcbe1ae8",job:"owner-readback"
+};
+const deliveryJSON=JSON.stringify(ownerDelivery);
+const toImport=(x)=>'importReceiptFile({size:'+x.length+',text:async()=>'+JSON.stringify(x)+'})';
+const callsBeforeImport=mobile.calls.length;
+await mobile.run(toImport(deliveryJSON));
+assert.equal(mobile.el("actions-receipt-details").hidden,false);
+assert.deepEqual(JSON.parse(mobile.el("actions-receipt-value").value),ownerDelivery.receipt);
+assert.equal(mobile.el("actions-receipt-source").href,ownerDelivery.run_url);
+assert.equal(JSON.parse(mobile.el("actions-receipt-meta").textContent).source,"LOCAL_IMPORTED_METADATA_ONLY");
+assert.match(mobile.el("actions-receipt-meta").textContent,/EXECUTED_UNVERIFIED/);
+for(const invalid of [
+ {...ownerDelivery,receipt:{...ownerDelivery.receipt,scope_id:"default"}},
+ {...ownerDelivery,raw_data:"content"},
+ {...ownerDelivery,run_url:"https://example.invalid/actions/runs/52480706547"},
+ {...ownerDelivery,valid:false},
+ {...ownerDelivery,count:1},
+ {...ownerDelivery,head:"0".repeat(64)},
+ {...ownerDelivery,action_sha256:"invalid"}
+]){
+ await mobile.run(toImport(JSON.stringify(invalid)));
+ assert.equal(mobile.el("actions-receipt-details").hidden,true);
+ assert.equal(mobile.el("actions-receipt-value").value,"");
+}
+await mobile.run(toImport("not json"));
+assert.equal(mobile.el("actions-receipt-details").hidden,true);
+assert.equal(mobile.calls.length,callsBeforeImport);
+passes.push("actual Actions metadata contract imports locally; rejects cross-scope, corrupt, extra and unsafe fields; no network or automatic dispatch");
 console.log(JSON.stringify({status:"PASS",count:passes.length,cases:passes,scope:"actual R60 client scripts in local Node VM, synthetic snapshot/transport/service-worker only, no production or network"},null,2));

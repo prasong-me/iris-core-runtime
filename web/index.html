@@ -7,6 +7,7 @@
   <meta name="description" content="IRIS Core Runtime operator console">
   <title>IRIS Core Runtime — Operator Console</title>
   <link rel="stylesheet" href="./styles.css">
+  <script src="./dispatch-readback.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -96,31 +97,13 @@
 
       <section class="panel" id="dispatch">
         <div class="panel-heading"><div><div class="eyebrow">04 / EXECUTE</div><h2>Dispatch request</h2></div><span class="panel-tag">POST /RUN</span></div>
-        <p class="panel-copy">Operator path: the full request body is passed to the runtime API as JSON, including route definitions. AI callers use the <code class="code-inline">iris_dispatch</code> tool instead, which cannot name its own executable. The evidence ID is refreshed automatically for each dispatch.</p>
+        <p class="panel-copy">Routes are configured by the runtime. Supply an operation payload; the Scope ID above selects the scope. Leave evidence_id empty only for new work. The generated identity stays in this form so a lost response does not create a new work identity. Read existing state before resubmitting uncertain work.</p>
         <label class="field">Request payload
-          <textarea id="request-body" spellcheck="false" rows="18">{
-  "evidence_id": "web-console-generated",
+          <textarea id="request-body" spellcheck="false" rows="12">{
+  "evidence_id": "",
   "payload": {
     "operation": "replace-with-your-task",
     "input": {}
-  },
-  "two_tier_mode": true,
-  "primary_route": "primary",
-  "secondary_route": "secondary",
-  "max_attempts_on_route": 1,
-  "routes": {
-    "primary": {
-      "kind": "python_callable",
-      "config": {
-        "callable": "your_module:your_function"
-      }
-    },
-    "secondary": {
-      "kind": "python_callable",
-      "config": {
-        "callable": "your_fallback_module:your_function"
-      }
-    }
   }
 }</textarea>
         </label>

@@ -17,7 +17,7 @@ function query(table) {
    .filter(r=>Object.entries(filters).every(([k,v])=>String(r[k])===String(v)))
    .filter(r=>!picked||picked[1].includes(r[picked[0]]));
  const q={select(){return q},eq(k,v){filters[k]=v;return q},order(){return q},
-   range(a,b){calls.push("verify");return Promise.resolve({data:clone(rows().slice(a,b+1)),error:null})},
+   range(){throw new Error("Edge must never download raw ledger pages for verification")},
    maybeSingle(){
     const perItem=table==="iris_evidence_ledger"&&String(filters.evidence_id).startsWith("news-");
     calls.push(table==="iris_autonomous_jobs"?"owner-read":perItem?"item-read":"receipt-read");
@@ -28,6 +28,11 @@ function query(table) {
  return q;
 }
 const admin={from:query,rpc:async(name,arg)=>{
+ if(name==="iris_verify_evidence_ledger"){
+  calls.push("verify");assert.equal(arg.p_scope_id,"lab");
+  if(behavior.verifyError)return{data:null,error:{message:"synthetic invalid chain"}};
+  return{data:behavior.verifyResult??{valid:true,entries:0,head:"0".repeat(64)},error:null};
+ }
  if(name==="iris_append_evidence"){
   const p=arg.p_payload, isResult=arg.p_event_type==="autonomous_job_result";
   if(isResult)calls.push("append-result");
@@ -146,5 +151,22 @@ result=await processJob(claim("news_collect",2,priorPartial));
 assert.equal(result.status,"succeeded");assert.deepEqual(feedCalls,[feedPairs[1][0]]);
 assert.equal(result.result.new_items,4);assert.equal(result.result.attempt_recovered_items,0);
 cases.push({case:"legacy duplicate without same-job evidence is not counted as this job's result",result:result.status});
+reset();behavior.verifyResult={valid:true,entries:10001,head:"b".repeat(64)};
+result=await processJob(claim());
+assert.equal(result.status,"succeeded");
+assert.deepEqual(result.result.verification,{valid:true,entries:10001,head:"b".repeat(64)});
+assert.deepEqual(calls,["verify","append-result","finish"]);
+cases.push({case:"owner compact snapshot supports more than 10000 entries without Edge paging",result:result.status});
+for(const malformed of [{valid:false,entries:1,head:"b".repeat(64)},
+ {valid:true,entries:0,head:"b".repeat(64)}, {valid:true,entries:-1,head:"b".repeat(64)},
+ {valid:true,entries:10001,head:"bad"}]) {
+ reset();behavior.verifyResult=malformed;
+ result=await processJob(claim());
+ assert.equal(result.status,"recovery_pending");assert.deepEqual(calls,["verify","finish"]);
+}
+reset();behavior.verifyError=true;
+result=await processJob(claim());assert.equal(result.status,"recovery_pending");
+assert.deepEqual(calls,["verify","finish"]);
+cases.push({case:"RPC invalid/failed response never becomes verified",result:result.status});
 console.log(JSON.stringify({classification:"ACTUAL_EDGE_PER_JOB_SOURCE_SYNTHETIC_OWNER_RPC_AND_TRANSPORT",
  count:cases.length,cases,live_deno_runtime:false,remote_db:false,external_network:false,production:false},null,2));

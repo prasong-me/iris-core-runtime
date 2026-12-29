@@ -160,3 +160,38 @@ $("install").addEventListener("click",async()=>{if(deferredInstallPrompt){deferr
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstallPrompt=e;$("install-help").textContent="พร้อมติดตั้ง: แตะ “เพิ่มหน้าจอหลัก”"});
 if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./service-worker.js").catch(()=>{}));
 handleOAuthCallback();
+
+const actionsWorkflowUrl="https://github.com/prasong-me/iris-core-runtime/actions/workflows/autonomous-worker.yml";
+let receiptImportGeneration=0;
+async function importReceiptFile(file){
+ const generation=++receiptImportGeneration;
+ const notice=$("actions-receipt-status"),details=$("actions-receipt-details"),source=$("actions-receipt-source");
+ $("actions-receipt-meta").textContent="";$("actions-receipt-value").value="";
+ details.hidden=true;source.href=actionsWorkflowUrl;
+ notice.textContent="ยังไม่ได้นำเข้า Receipt";
+ if(!file)return;
+ try{
+  if(file.size>16384)throw new Error("size");
+  const data=IRISDispatchReadback.importActionsReceipt(await file.text());
+  if(generation!==receiptImportGeneration)return;
+  $("actions-receipt-meta").textContent=JSON.stringify({
+   source:"LOCAL_IMPORTED_METADATA_ONLY",workflow_status:data.workflow_status,
+   independent_verifier:data.independent_verifier,action_sha256:data.action_sha256,
+   count:data.count,head:data.head,commit:data.commit,run_url:data.run_url
+  },null,2);
+  $("actions-receipt-value").value=JSON.stringify(data.receipt);
+  source.href=data.run_url;
+  details.hidden=false;
+  notice.textContent="นำเข้า Receipt แล้ว · ตรวจรูปแบบเท่านั้น ยังไม่ได้อ่านกลับจาก Storage Owner ในรอบนี้";
+ }catch{
+  if(generation!==receiptImportGeneration)return;
+  notice.textContent="ไฟล์ไม่ตรงกับสัญญา iris-owner-receipt.json ของ IRIS GitHub Actions";
+ }
+}
+$("actions-receipt-file").addEventListener("change",e=>importReceiptFile(e.target.files?.[0]));
+$("actions-receipt-copy").addEventListener("click",async()=>{
+ const field=$("actions-receipt-value");
+ if(!field.value)return;
+ try{await navigator.clipboard.writeText(field.value);$("actions-receipt-copy").textContent="คัดลอกแล้ว ✓"}
+ catch{field.focus();field.select();$("actions-receipt-copy").textContent="เลือกข้อความแล้ว · คัดลอกด้วยเมนูเครื่อง"}
+});

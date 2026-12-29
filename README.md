@@ -1,5 +1,7 @@
 # IRIS Core Runtime
 
+**[IRIS system navigation and operational handoffs](https://github.com/prasong-me/chatgpt-knowledge/blob/main/knowledge/iris-research/IRIS-SYSTEM-NAVIGATION.md)**
+
 A FastAPI application runtime with a fail-closed two-tier dispatcher, concrete command/HTTPS/Python route adapters, OpenAI Agents SDK execution, Supabase HTTP storage, and an append-only SHA-256 evidence chain.
 
 ## Safety contract

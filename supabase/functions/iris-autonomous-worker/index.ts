@@ -59,33 +59,17 @@ async function appendEvidence(scope: string, eventType: string, payload: Record<
   if (error) throw error;
   return data;
 }
+// The database owns canonical serialization and the scoped ledger snapshot.
+// Return only a compact verification receipt; never page an unbounded ledger
+// into Edge memory or verify hashes with a different JSON implementation.
 async function verifyLedger(scope: string) {
-  const rows: Record<string, unknown>[] = [];
-  for (let start = 0; ; start += 1000) {
-    const { data, error } = await admin.from("iris_evidence_ledger")
-      .select("id,ts,event_type,prev_hash,entry_hash,payload")
-      .eq("scope_id", scope).order("id", { ascending: true }).range(start, start + 999);
-    if (error) throw error;
-    rows.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
-    if (rows.length >= 10000) throw new Error("LEDGER_VERIFY_LIMIT_EXCEEDED");
-  }
-  let previous = GENESIS;
-  const seen = new Set<string>();
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index];
-    const core = { ts: row.ts, event_type: row.event_type, prev_hash: row.prev_hash, payload: row.payload };
-    if (row.prev_hash !== previous || await sha256(stable(core)) !== row.entry_hash) {
-      throw new Error("LEDGER_CHAIN_INVALID_ROW_" + (index + 1));
-    }
-    const evidenceId = (row.payload as Record<string, unknown> | null)?.evidence_id;
-    if (typeof evidenceId === "string") {
-      if (seen.has(evidenceId)) throw new Error("LEDGER_DUPLICATE_EVIDENCE_ID:" + evidenceId);
-      seen.add(evidenceId);
-    }
-    previous = String(row.entry_hash);
-  }
-  return { valid: true, entries: rows.length, head: previous };
+  const { data, error } = await admin.rpc("iris_verify_evidence_ledger", { p_scope_id: scope });
+  if (error) throw new Error(error.message ?? "LEDGER_VERIFY_RPC_FAILED");
+  if (!data || data.valid !== true || !Number.isSafeInteger(data.entries) ||
+      data.entries < 0 || typeof data.head !== "string" || !/^[0-9a-f]{64}$/.test(data.head) ||
+      (data.entries === 0 && data.head !== GENESIS))
+    throw new Error("LEDGER_VERIFY_INVALID_RESPONSE");
+  return { valid: true, entries: data.entries, head: data.head };
 }
 type NewsItem = Record<string, unknown>;
 type NewsJobOrigin = { job_id: string; job_key: string; attempt: number };

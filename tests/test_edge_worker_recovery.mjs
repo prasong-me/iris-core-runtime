@@ -56,11 +56,19 @@ const admin={from:query,rpc:async(name,arg)=>{
  if(behavior.finish==="lost")throw new Error("synthetic finish response lost after owner commit");
  return {data:clone(row),error:null};
 }};
+function emptyArxiv(category){
+ return '<?xml version="1.0" encoding="UTF-8"?>\n'+
+ '<rss xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" version="2.0"><channel>'+
+ '<title>'+category+' updates on arXiv.org</title><link>http://rss.arxiv.org/rss/'+category+'</link><description>'+category+' updates on the arXiv.org e-print archive.</description>'+
+ '<atom:link href="http://rss.arxiv.org/rss/'+category+'" rel="self" type="application/rss+xml"/><docs>http://www.rssboard.org/rss-specification</docs><language>en-us</language>'+
+ '<lastBuildDate>Tue, 29 Dec 2026 05:00:02 +0000</lastBuildDate><managingEditor>rss-help@arxiv.org</managingEditor><pubDate>Tue, 29 Dec 2026 00:00:00 -0500</pubDate><skipDays><day>Sunday</day><day>Saturday</day></skipDays></channel></rss>';
+}
 const ctx=vm.createContext({crypto:webcrypto,TextEncoder,AbortSignal,admin,
  fetch:async(url)=>{
    assert(feedPairs.some(([,u])=>u===url),"unexpected network URL");
    const [name]=feedPairs.find(([,u])=>u===url);feedCalls.push(name);
    if(name===failFeed)throw new Error("synthetic timeout");
+   if(behavior.feedBodies?.[name]){ const f=behavior.feedBodies[name];return {ok:f.ok??true,status:f.status??200,headers:{get:()=>f.contentType??"application/rss+xml"},text:async()=>f.body}; }
    return{ok:true,text:async()=>"<rss><channel><item><title>synthetic</title><link>https://synthetic.invalid/item/"+feedPairs.findIndex(([n])=>n===name)+"</link></item></channel></rss>"}
  }});
 vm.runInContext(stripTypeScriptTypes(prefix,{mode:"strip"}),ctx);
@@ -168,5 +176,43 @@ reset();behavior.verifyError=true;
 result=await processJob(claim());assert.equal(result.status,"recovery_pending");
 assert.deepEqual(calls,["verify","finish"]);
 cases.push({case:"RPC invalid/failed response never becomes verified",result:result.status});
+reset();behavior.feedBodies=Object.fromEntries(feedPairs.slice(2).map(([name,url])=>[name,{body:emptyArxiv(url.split("/").pop())}]));
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"succeeded");assert.equal(result.result.new_items,2);
+assert.equal(result.result.attempt_confirmed_empty_sources.length,3);
+assert.equal(ledger.filter(r=>r.event_type==="news_item_collected").length,2);
+assert.equal(ledger.find(r=>r.event_type==="autonomous_job_result").payload.result_summary.attempt_confirmed_empty_sources.length,3);
+cases.push({case:"three valid empty arXiv category RSS feeds collect zero articles and record receipt",result:result.status});
+reset();
+const reordered='<rss version="2.0" xmlns:feed="http://www.w3.org/2005/Atom"><channel><!-- metadata --><description><![CDATA[Current category updates]]></description><feed:link type="application/rss+xml" rel="self" href="https://rss.arxiv.org/rss/cs.NI"/><title>cs.NI updates on arXiv.org</title><link>https://rss.arxiv.org/rss/cs.NI</link></channel></rss>';
+behavior.feedBodies={[feedPairs[2][0]]:{body:reordered}};
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"succeeded");
+assert.deepEqual(result.result.attempt_confirmed_empty_sources,[{source:feedPairs[2][0],feed_url:feedPairs[2][1]}]);
+reset();behavior.feedBodies={[feedPairs[2][0]]:{body:reordered.replace(/<feed:link[^>]*\/>/,"").replace(' xmlns:feed="http://www.w3.org/2005/Atom"',"")}};
+result=await processJob(claim("news_collect"));
+assert.equal(result.status,"succeeded");assert.equal(result.result.attempt_confirmed_empty_sources.length,1);
+cases.push({case:"legitimate reordered metadata/namespace prefix/CDATA and optional-field omission do not require recovery",result:result.status});
+const target=feedPairs[2][0], correct=emptyArxiv("cs.NI");
+for(const invalid of [
+ {body:"<html><body>Error</body></html>"}, {body:correct.slice(0,-6)},
+ {body:emptyArxiv("cs.DC")}, {body:correct.replace("</channel>","<item><title>bad</title></item></channel>")},
+ {body:correct.replace("</channel>","<error>unavailable</error></channel>")},
+ {body:correct.replace('version="2.0"','version="2.0" version="2.0"')},
+ {body:correct.replace("</channel>","<unknown>bad</unknown></channel>")},
+ {body:correct.replace("</title>","</description>")},
+ {body:correct.replace("updates on arXiv.org","updates &invalid; on arXiv.org")},
+ {body:correct.replace("href=\"http://rss.arxiv.org/rss/cs.NI\"","href=\"http://rss.arxiv.org/rss/cs.DC\"")},
+ {body:correct,contentType:"text/html"},{body:correct,ok:false,status:503}
+]) {
+ reset();behavior.feedBodies={[target]:invalid};
+ result=await processJob(claim("news_collect"));
+ assert.equal(result.status,"recovery_pending");assert.deepEqual(result.result.recovery.failed_sources,[target]);
+ assert.equal(result.result.attempt_confirmed_empty_sources.length,0);
+}
+reset();behavior.feedBodies={[feedPairs[0][0]]:{body:correct}};
+result=await processJob(claim("news_collect"));assert.equal(result.status,"recovery_pending");
+assert.equal(result.result.attempt_confirmed_empty_sources.length,0);
+cases.push({case:"malformed/nonempty/wrong-channel/HTTP error and unrelated sources remain recoverable",result:result.status});
 console.log(JSON.stringify({classification:"ACTUAL_EDGE_PER_JOB_SOURCE_SYNTHETIC_OWNER_RPC_AND_TRANSPORT",
  count:cases.length,cases,live_deno_runtime:false,remote_db:false,external_network:false,production:false},null,2));

@@ -52,30 +52,116 @@ function parseFeed(raw: string, maxItems: number) {
     return { title, link, published, summary };
   }).filter((item) => item.title && item.link);
 }
-// RSS 2.0 permits zero items. Only recognize the complete observed arXiv
-// category-channel envelope; a malformed, truncated, HTML, or wrong-category
-// response still follows the previous recovery path.
+// Recognize a complete metadata-only arXiv RSS channel, not a particular
+// serialization. RSS permits zero items, and optional metadata may change.
+type XmlNode = { name: string; attrs: Record<string, string>; text: string; children: XmlNode[] };
+function xmlText(value: string): string {
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/.test(value) ||
+      /&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/.test(value)) throw new Error("XML_TEXT_INVALID");
+  return value.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g, (_, entity: string) => {
+    const named: Record<string,string> = { amp:"&", lt:"<", gt:">", quot:'"', apos:"'" };
+    if (entity in named) return named[entity];
+    const cp = entity.startsWith("#x") ? Number.parseInt(entity.slice(2),16) : Number(entity.slice(1));
+    if (!(cp === 9 || cp === 10 || cp === 13 || (cp >= 32 && cp <= 0xD7FF) ||
+        (cp >= 0xE000 && cp <= 0xFFFD) || (cp >= 0x10000 && cp <= 0x10FFFF))) throw new Error("XML_CODEPOINT_INVALID");
+    return String.fromCodePoint(cp);
+  });
+}
+// Small structural parser for RSS metadata; no DOCTYPE, processing instructions,
+// arbitrary entities, or item content. Maximum nesting follows RSS metadata
+// (rss/channel/image-or-skipDays/field), not an article-count cap.
+function emptyRssTree(raw: string): XmlNode | null {
+  const stack: XmlNode[] = [], roots: XmlNode[] = [];
+  let cursor=0;
+  const xmlDecl=/^\uFEFF?<\?xml\s+version=(['"])1\.0\1(?:\s+encoding=(['"])[A-Za-z][\w.-]*\2)?(?:\s+standalone=(['"])(?:yes|no)\3)?\s*\?>/.exec(raw);
+  if (xmlDecl) cursor=xmlDecl[0].length; else if(raw.charCodeAt(0)===0xFEFF) cursor=1;
+  const token=/<\/[A-Za-z_][\w:.-]*\s*>|<[A-Za-z_][\w:.-]*(?:\s+[A-Za-z_][\w:.-]*\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*\/?>|<!--(?:[^-]|-(?!-))*-->|<!\[CDATA\[[\s\S]*?\]\]>|[^<]+/y;
+  try {
+    while (cursor<raw.length) {
+      token.lastIndex=cursor; const match=token.exec(raw); if (!match) return null;
+      const part=match[0]; cursor=token.lastIndex;
+      const parent=stack.at(-1);
+      if (part.startsWith("<!--")) continue;
+      if (part.startsWith("<![CDATA[")) {
+        if(!parent) return null;
+        const cdata=part.slice(9,-3);
+        if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/.test(cdata)) return null;
+        parent.text+=cdata; continue;
+      }
+      if (part.startsWith("</")) {
+        if(!parent || part.slice(2,-1).trim()!==parent.name) return null;
+        stack.pop(); continue;
+      }
+      if (part.startsWith("<")) {
+        const name=/^<([A-Za-z_][\w:.-]*)/.exec(part)?.[1];
+        if(!name || /(?:^|:)(item|entry|error|fault)$/i.test(name) || stack.length>=4) return null;
+        const attrs: Record<string,string>=Object.create(null);
+        const attr=/\s+([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+        for(const a of part.slice(name.length+1).matchAll(attr)) {
+          if(Object.hasOwn(attrs,a[1])) return null;
+          attrs[a[1]]=xmlText(a[2]??a[3]);
+        }
+        const node: XmlNode={name,attrs,text:"",children:[]};
+        if(parent) parent.children.push(node); else roots.push(node);
+        if(!part.endsWith("/>")) stack.push(node);
+        continue;
+      }
+      if(part.includes("]]>")) return null;
+      const value=xmlText(part);
+      if(parent) parent.text+=value; else if(value.trim()) return null;
+    }
+  } catch { return null; }
+  return stack.length===0 && roots.length===1 ? roots[0] : null;
+}
 function confirmedEmptyArxiv(raw: string, url: string, contentType: string) {
-  const category = /^https:\/\/rss\.arxiv\.org\/rss\/(cs\.(?:NI|DC|SE))$/.exec(url)?.[1];
-  if (!category || !/^application\/rss\+xml(?:\s*;|$)/i.test(contentType)) return null;
-  const envelope = /^\s*(?:<\?xml version=(['"])1\.0\1 encoding=(['"])UTF-8\2\?>\s*)?<rss\s+([^<>]+)>\s*<channel>\s*([\s\S]*?)\s*<\/channel>\s*<\/rss>\s*$/.exec(raw);
-  if (!envelope) return null;
-  const attrs = [...envelope[3].matchAll(/(?:^|\s)([\w:.-]+)=(['"])([^<>&'"]+)\2(?=\s|$)/g)];
-  if (attrs.length !== 5 || new Set(attrs.map(a => a[1])).size !== 5 ||
-      envelope[3].replace(/(?:^|\s)([\w:.-]+)=(['"])([^<>&'"]+)\2(?=\s|$)/g, "").trim()) return null;
-  const namespaces = Object.fromEntries(attrs.map(a => [a[1], a[3]]));
-  if (namespaces.version !== "2.0" || namespaces["xmlns:atom"] !== "http://www.w3.org/2005/Atom" ||
-      namespaces["xmlns:arxiv"] !== "http://arxiv.org/schemas/atom" ||
-      namespaces["xmlns:dc"] !== "http://purl.org/dc/elements/1.1/" ||
-      namespaces["xmlns:content"] !== "http://purl.org/rss/1.0/modules/content/") return null;
-  // arXiv's metadata-only channel has no item, entry or error elements.
-  const fields = /^<title>([^<>&]+)<\/title>\s*<link>([^<>&]+)<\/link>\s*<description>([^<>&]+)<\/description>\s*<atom:link href=(['"])([^<>&'"]+)\4 rel=(['"])self\6 type=(['"])application\/rss\+xml\7\s*\/>\s*<docs>http:\/\/www\.rssboard\.org\/rss-specification<\/docs>\s*<language>en-us<\/language>\s*<lastBuildDate>([^<>&]+)<\/lastBuildDate>\s*<managingEditor>rss-help@arxiv\.org<\/managingEditor>\s*<pubDate>([^<>&]+)<\/pubDate>\s*<skipDays>\s*<day>Sunday<\/day>\s*<day>Saturday<\/day>\s*<\/skipDays>$/.exec(envelope[4]);
-  const expectedLink = url.replace(/^https:/,"http:");
-  if (!fields || fields[1] !== category + " updates on arXiv.org" ||
-      fields[3] !== category + " updates on the arXiv.org e-print archive." ||
-      ![url, expectedLink].includes(fields[2]) || ![url, expectedLink].includes(fields[5]) ||
-      !Number.isFinite(Date.parse(fields[8])) || !Number.isFinite(Date.parse(fields[9]))) return null;
-  return { last_build_date: fields[8], pub_date: fields[9] };
+  const category=/^https:\/\/rss\.arxiv\.org\/rss\/(cs\.(?:NI|DC|SE))$/.exec(url)?.[1];
+  if(!category || !/^application\/rss\+xml(?:\s*;|$)/i.test(contentType)) return null;
+  const root=emptyRssTree(raw);
+  if(!root || root.name!=="rss" || root.attrs.version!=="2.0" ||
+      Object.keys(root.attrs).some(k=>k!=="version" && !/^xmlns:[A-Za-z_][\w.-]*$/.test(k)) ||
+      root.text.trim() || root.children.length!==1) return null;
+  const channel=root.children[0];
+  if(channel.name!=="channel" || channel.text.trim() || Object.keys(channel.attrs).length) return null;
+  const validLink=(value:string)=>[url,url.replace(/^https:/,"http:")].includes(value);
+  const simple=new Set(["title","link","description","language","copyright","managingEditor","webMaster","pubDate","lastBuildDate","category","generator","docs","ttl","rating"]);
+  const counts=new Set<string>(); const fields:Record<string,string>=Object.create(null);
+  const simpleNode=(node:XmlNode, attrs:string[]=[])=>node.children.length===0 && Object.keys(node.attrs).every(a=>attrs.includes(a));
+  const nestedFields=(node:XmlNode, allowed:string[], required:string[])=>{
+    const names=node.children.map(c=>c.name);
+    return !node.text.trim() && !Object.keys(node.attrs).length && new Set(names).size===names.length &&
+      node.children.every(c=>allowed.includes(c.name)&&simpleNode(c)&&c.text.trim()) && required.every(n=>names.includes(n));
+  };
+  let selfSeen=false;
+  for(const node of channel.children) {
+    const prefix=node.name.split(":")[0];
+    if(node.name===prefix+":link" && root.attrs["xmlns:"+prefix]==="http://www.w3.org/2005/Atom") {
+      if(!simpleNode(node,["href","rel","type","hreflang","title","length"]) || node.text.trim() || !node.attrs.href) return null;
+      if(node.attrs.rel==="self") {
+        if(selfSeen || !validLink(node.attrs.href)) return null; selfSeen=true;
+      }
+      continue;
+    }
+    if(node.name!=="category" && counts.has(node.name)) return null;
+    counts.add(node.name);
+    if(simple.has(node.name)) {
+      if(!simpleNode(node,node.name==="category"?["domain"]:[])) return null;
+      fields[node.name]=node.text.trim();
+      continue;
+    }
+    if(node.name==="image" && nestedFields(node,["url","title","link","width","height","description"],["url","title","link"])) continue;
+    if(node.name==="textInput" && nestedFields(node,["title","description","name","link"],["title","description","name","link"])) continue;
+    if(node.name==="cloud" && simpleNode(node,["domain","port","path","registerProcedure","protocol"]) && !node.text.trim() &&
+        ["domain","port","path","registerProcedure","protocol"].every(k=>node.attrs[k])) continue;
+    if((node.name==="skipDays" || node.name==="skipHours") && !node.text.trim() && !Object.keys(node.attrs).length &&
+        node.children.every(c=>simpleNode(c) && (node.name==="skipDays" ? c.name==="day" &&
+          /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)$/.test(c.text.trim()) :
+          c.name==="hour" && /^(?:[0-9]|1[0-9]|2[0-3])$/.test(c.text.trim())))) continue;
+    return null; // Unknown extension/error content is not confirmed empty.
+  }
+  if(!fields.title || !fields.title.includes(category) || !/\barxiv(?:\.org)?\b/i.test(fields.title) ||
+      !fields.description || !validLink(fields.link)) return null;
+  for(const date of ["lastBuildDate","pubDate"]) if(Object.hasOwn(fields,date) && !Number.isFinite(Date.parse(fields[date]))) return null;
+  return { ...(fields.lastBuildDate?{last_build_date:fields.lastBuildDate}:{}), ...(fields.pubDate?{pub_date:fields.pubDate}:{}) };
 }
 async function appendEvidence(scope: string, eventType: string, payload: Record<string, unknown>) {
   const { data, error } = await admin.rpc("iris_append_evidence", {

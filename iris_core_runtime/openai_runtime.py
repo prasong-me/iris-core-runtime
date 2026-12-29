@@ -14,6 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from .errors import RuntimeGuardError
+from .evidence import EvidenceLedger
+from .local_agent_output import retain_local_output
+from .agent_attempt import register_agent_attempt, require_exact_agent_event
 from .storage import get_ledger, storage_backend_name
 from .tools import ToolContext, dispatch
 from continuity_kernel.agent_events import AgentLifecycleHooks, ShellEventRuntime, SHELL_COMMANDS
@@ -45,8 +48,9 @@ async def execute_openai_agent(
         raise RuntimeGuardError("OPENAI_AGENTS_SDK_NOT_INSTALLED") from exc
 
     trace_id = "iris-trace-" + uuid.uuid4().hex
+    run_evidence_id = "openai-run-" + uuid.uuid4().hex
     ledger = await asyncio.to_thread(get_ledger, workspace, scope_id)
-    recorder = ShellEventRuntime(workspace, scope_id, evidence_id, ledger=ledger)
+    recorder = ShellEventRuntime(workspace, scope_id, evidence_id, ledger=ledger, run_evidence_id=run_evidence_id)
     lifecycle = AgentLifecycleHooks(recorder, trace_id)
 
     class RuntimeHooks(RunHooks):
@@ -184,6 +188,9 @@ async def execute_openai_agent(
         trace_metadata={"scope_id": scope_id, "request_evidence_id": evidence_id},
         trace_include_sensitive_data=False,
     )
+    # Register and read back the exact attempt before calling the provider.
+    # Association is not proof of provider execution and never authorizes retries.
+    await asyncio.to_thread(register_agent_attempt, ledger, evidence_id, run_evidence_id, trace_id, model)
     try:
         result = await Runner.run(
             agent,
@@ -201,7 +208,6 @@ async def execute_openai_agent(
         if isinstance(final_output, str)
         else json.dumps(final_output, ensure_ascii=False, default=str)
     )
-    run_evidence_id = "openai-run-" + uuid.uuid4().hex
     payload = {
         "evidence_id": run_evidence_id,
         "request_evidence_id": evidence_id,
@@ -220,24 +226,22 @@ async def execute_openai_agent(
         "output_chars": len(output_text),
     }
     try:
+        if isinstance(ledger, EvidenceLedger):
+            payload["output_artifact"] = await asyncio.to_thread(
+                retain_local_output, workspace, ledger, run_evidence_id, output_text
+            )
         await asyncio.to_thread(ledger.append, "openai_agent_run_completed", payload)
         await recorder.emit_async("agent_run_completed", "OBSERVED", {
             "trace_id": trace_id, "evidence_id": run_evidence_id,
             "tool_calls": lifecycle.tool_call_count, "dispatch_calls": dispatch_state["calls"],
             "shell_calls": shell_state["calls"],
         })
-        verification, recent = await asyncio.to_thread(ledger.read_snapshot, 100)
+        verification = await asyncio.to_thread(require_exact_agent_event, ledger, "openai_agent_run_completed", payload)
     except RuntimeGuardError:
         raise
     except Exception as exc:
         raise RuntimeGuardError("OPENAI_RUN_EVIDENCE_PERSISTENCE_FAILED") from exc
 
-    read_back = any(
-        (entry.get("payload") or {}).get("evidence_id") == run_evidence_id
-        for entry in recent
-    )
-    if verification.get("valid") is not True or not read_back:
-        raise RuntimeGuardError("OPENAI_RUN_EVIDENCE_READBACK_FAILED")
     return {
         "status": "recorded",
         "task_execution_status": "UNKNOWN",

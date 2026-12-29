@@ -1,6 +1,6 @@
 """Observable Agents SDK lifecycle events bridged to the Shell Runtime."""
 from __future__ import annotations
-import asyncio, hashlib, json, os, subprocess
+import asyncio, hashlib, json, os, subprocess, threading, uuid
 from pathlib import Path
 from typing import Any
 
@@ -8,14 +8,25 @@ SHELL_COMMANDS = {"tests", "compile", "git-status", "git-diff-check", "backend-s
 
 class ShellEventRuntime:
     """Persist observable events and execute only fixed Shell command IDs."""
-    def __init__(self, workspace: Path, scope_id: str, session_id: str, ledger=None):
+    def __init__(self, workspace: Path, scope_id: str, session_id: str, ledger=None, *, run_evidence_id=None):
         self.workspace=Path(workspace).resolve(); self.scope_id=scope_id; self.session_id=session_id
         self.ledger=ledger
+        self.run_evidence_id=run_evidence_id
+        self.recorder_id=run_evidence_id or ("agent-observer-"+uuid.uuid4().hex)
+        self._emit_lock=threading.Lock()
         self.script=Path(__file__).resolve().parent/"runtime"/"continuity-agent-runtime.sh"
         self.event_count=0; self.shell_events_written=0; self.ledger_events_written=0; self.warnings=[]
 
     def emit(self, event: str, status: str, details: dict[str, Any] | None=None):
-        payload=details or {}; event_id=str(payload.get("event_id") or f"{self.session_id}:{self.event_count+1}")
+        with self._emit_lock:
+            return self._emit_locked(event,status,details)
+
+    def _emit_locked(self,event,status,details):
+        payload=details or {}
+        ordinal=self.event_count+1
+        event_id=str(payload.get("event_id") or f"{self.run_evidence_id or self.session_id}:{ordinal}")
+        identity=json.dumps([self.scope_id,self.session_id,self.recorder_id,ordinal],ensure_ascii=False,separators=(",",":"))
+        ledger_id="agent-event-"+hashlib.sha256(identity.encode("utf-8")).hexdigest()
         detail=json.dumps(payload,ensure_ascii=False,sort_keys=True,default=str)[:2000]
         env=os.environ.copy()
         env["CK_HOME"]=str(self.workspace/"continuity-kernel"/"agent-events"); env["CK_SESSION"]=self.session_id
@@ -27,7 +38,9 @@ class ShellEventRuntime:
         if self.ledger is not None:
             try:
                 self.ledger.append("agent_runtime_event",{"scope_id":self.scope_id,"session_id":self.session_id,
-                    "event_id":event_id,"event":event,"status":status,"details":payload})
+                    "evidence_id":ledger_id,"event_id":event_id,"recorder_id":self.recorder_id,"event_ordinal":ordinal,
+                    **({"run_evidence_id":self.run_evidence_id} if self.run_evidence_id else {}),
+                    "event":event,"status":status,"details":payload})
                 self.ledger_events_written+=1
             except Exception as exc: self.warnings.append(f"IRIS_EVENT_WRITE:{type(exc).__name__}")
         self.event_count+=1

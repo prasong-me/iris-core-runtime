@@ -48,32 +48,97 @@ async function checkHealth() {
     button.disabled = false;
   }
 }
+const dispatchBindings = new Map();
+function newEvidenceId() {
+  return "web-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+}
+function describeDispatch(body) {
+  if (body.recovery?.cause === "ROUTE_ACKNOWLEDGED_OUTPUT_UNAVAILABLE")
+    return ["Route acknowledged; output unavailable. Recover the existing result before retrying.", "warning"];
+  if (body.success === true) {
+    if (body.prior_effect_unresolved === true)
+      return ["Selected route returned successfully, but a prior effect remains unresolved.", "warning"];
+    if (body.prior_effect_unresolved !== false)
+      return ["Route reported success; prior effects were not reported by this runtime.", "warning"];
+    if (body.output_retention?.status !== "RETAINED_LOCAL")
+      return ["Route reported success; output retention: " + (body.output_retention?.status || "not reported") + ".", "warning"];
+    return ["Route reported success; local output retained. Selected route: " + (body.selected_route || "none") + ".", "success"];
+  }
+  if (body.status === "recovery_pending" || body.success === false)
+    return ["No route reported success. Recover or reconcile existing effects before retrying.", "warning"];
+  return ["Runtime returned no recognized dispatch outcome.", "warning"];
+}
+function showReadback(projection, original) {
+  showResponse({original_response: original, readback: projection});
+  if (projection.status === "RECORDED_DISPATCH_RESULT") {
+    const [description, kind] = describeDispatch(projection.result);
+    showFeedback("dispatch-feedback", "Existing owner receipt: " + description + " Evidence ID: " + projection.evidence_id + ". Raw output not retrieved.", kind);
+  } else {
+    showFeedback("dispatch-feedback", "Owner readback: " + projection.status + ". Evidence ID preserved: " + projection.evidence_id + ". No new work submitted.", "warning");
+  }
+}
+async function recoverOnce(base, token, request, original) {
+  try {
+    const endpoint = "/state/" + encodeURIComponent(request.scope_id);
+    const response = await fetch(base + endpoint + "?limit=100", {
+      method: "GET", cache: "no-store",
+      headers: {"Authorization": "Bearer " + token, "Accept": "application/json"}
+    });
+    if (!response.ok) return false;
+    const body = await response.json();
+    const projected = IRISDispatchReadback.project(body, request.scope_id, request.evidence_id);
+    showReadback(projected, original);
+    return true;
+  } catch {
+    // Preserve the original unknown outcome; do not retry the operation or the read.
+    return false;
+  }
+}
 async function dispatch() {
   const button = $("dispatch-run");
+  if (button.disabled) return;
   button.disabled = true;
   showFeedback("dispatch-feedback", "Validating request and submitting POST /run …");
+  let request, submitted = false, httpStatus, base, token;
   try {
-    const base = apiBase();
-    const token = tokenInput.value.trim();
+    base = apiBase();
+    token = tokenInput.value.trim();
     if (!token) throw new Error("Enter the Bearer token before dispatch.");
-    const payload = JSON.parse($("request-body").value);
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Request body must be a JSON object.");
-    payload.scope_id = (scopeInput && scopeInput.value.trim()) || "default";
-    payload.evidence_id = "web-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-    $("request-body").value = JSON.stringify(payload, null, 2);
+    const input = JSON.parse($("request-body").value);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Request body must be a JSON object.");
+    if (Object.keys(input).some(key => !["scope_id", "evidence_id", "payload"].includes(key)))
+      throw new Error("The API accepts scope_id, evidence_id and payload; routes are configured on the runtime.");
+    if (!input.payload || typeof input.payload !== "object" || Array.isArray(input.payload)) throw new Error("payload must be a JSON object.");
+    if (input.evidence_id != null && typeof input.evidence_id !== "string") throw new Error("evidence_id must be a string.");
+    request = {scope_id: (scopeInput && scopeInput.value.trim()) || "default",
+      evidence_id: input.evidence_id?.trim() || newEvidenceId(), payload: input.payload};
+    const binding = JSON.stringify([base,request.scope_id,request.payload]);
+    if (dispatchBindings.has(request.evidence_id) && dispatchBindings.get(request.evidence_id) !== binding)
+      throw new Error("This evidence ID is associated with different work in this page. Restore the original request or clear evidence_id for new work.");
+    dispatchBindings.set(request.evidence_id,binding);
+    $("request-body").value = JSON.stringify(request, null, 2);
+    submitted = true;
     const response = await fetch(base + "/run", {
       method: "POST",
       headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(request)
     });
-    const body = await response.json().catch(() => ({ detail: "The API returned a non-JSON response." }));
-    showResponse({ http_status: response.status, endpoint: "/run", response: body });
-    if (!response.ok) throw new Error("HTTP " + response.status + ": " + (body.detail || response.statusText));
-    showFeedback("dispatch-feedback", body.success ? "Dispatch completed successfully. Selected route: " + (body.selected_route || "none") + "." : "Dispatch completed, but no route reported success. Review the response and evidence ledger.", body.success ? "success" : "error");
+    httpStatus = response.status;
+    const body = await response.json();
+    showResponse({http_status: httpStatus, endpoint: "/run", scope_id: request.scope_id, evidence_id: request.evidence_id, response: body});
+    if (!response.ok) {
+      showFeedback("dispatch-feedback", "HTTP " + httpStatus + ". Effect not established by this response; evidence ID preserved.", "warning");
+      if (httpStatus >= 500) await recoverOnce(base, token, request, {http_status:httpStatus, response:body});
+      return;
+    }
+    const [description, kind] = describeDispatch(body || {});
+    showFeedback("dispatch-feedback", description + " Evidence ID: " + request.evidence_id, kind);
   } catch (error) {
-    showFeedback("dispatch-feedback", error.message, "error");
-    if (error instanceof SyntaxError) showResponse({ status: "invalid_json", error: error.message });
-    else if (!responseOutput.textContent.includes("http_status")) showResponse({ status: "dispatch_failed", error: error.message });
+    const status = submitted ? "dispatch_outcome_unknown" : "request_not_submitted";
+    const ids = submitted ? {scope_id: request.scope_id, evidence_id: request.evidence_id} : {};
+    showResponse({status, ...ids, ...(httpStatus === undefined ? {} : {http_status: httpStatus}), error: error.message});
+    showFeedback("dispatch-feedback", submitted ? "Outcome unknown. Read existing scope state; evidence ID preserved: " + request.evidence_id : error.message, submitted ? "warning" : "error");
+    if (submitted) await recoverOnce(base, token, request, {status, ...ids, error:error.message});
   } finally {
     button.disabled = false;
   }
@@ -86,15 +151,23 @@ async function readState() {
     const base = apiBase();
     const token = tokenInput.value.trim();
     if (!token) throw new Error("Enter the Bearer token to read scope state.");
-    const scopeId = encodeURIComponent((scopeInput && scopeInput.value.trim()) || "default");
-    const response = await fetch(base + "/state/" + scopeId, {
-      method: "GET",
+    const selectedScope = (scopeInput && scopeInput.value.trim()) || "default";
+    const scopeId = encodeURIComponent(selectedScope);
+    const response = await fetch(base + "/state/" + scopeId + "?limit=100", {
+      method: "GET", cache: "no-store",
       headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
     });
     const body = await response.json().catch(() => ({ detail: "Non-JSON response." }));
     showResponse({ http_status: response.status, endpoint: "/state/" + scopeId, response: body });
     if (!response.ok) throw new Error("HTTP " + response.status + ": " + (body.detail || response.statusText));
     showFeedback("connection-feedback", "Loaded scope state (" + (body.ledger ? body.ledger.entries : 0) + " entries).", "success");
+    let input;
+    try { input = JSON.parse($("request-body").value); } catch {}
+    const id = typeof input?.evidence_id === "string" ? input.evidence_id.trim() : "";
+    if (id && input.scope_id === selectedScope &&
+        (!dispatchBindings.has(id) || dispatchBindings.get(id) === JSON.stringify([base,selectedScope,input.payload]))) {
+      showReadback(IRISDispatchReadback.project(body, selectedScope, id), {http_status:response.status, response:body});
+    }
   } catch (error) {
     showFeedback("connection-feedback", error.message, "error");
   } finally {

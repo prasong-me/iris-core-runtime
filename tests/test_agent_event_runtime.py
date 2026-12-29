@@ -42,7 +42,7 @@ def test_agent_loop_reuses_catalog_and_dispatch_tools(monkeypatch,tmp_path):
         def __init__(self,**kwargs): self.__dict__.update(kwargs)
     class Ledger:
         def __init__(self): self.entries=[]
-        def append(self,event,payload): self.entries.append({"event":event,"payload":payload})
+        def append(self,event,payload): self.entries.append({"event_type":event,"payload":payload})
         def verify(self): return {"valid":True,"entries":len(self.entries)}
         def read_recent(self,limit): return self.entries[-limit:]
 

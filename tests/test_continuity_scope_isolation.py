@@ -69,6 +69,23 @@ def test_handoff_exact_receipt_and_scope_survive_new_instance(tmp_path, monkeypa
     assert observed["receipt"] == receipt
     assert observed["record"]["checkpoint"]["action_result"] == result["action_result"]
     assert observed["count"] == 102
+    recovered = _call(second, token, "ck_checkpoints", {
+        "scope_id": "alpha", "work_id": receipt["work_id"]})
+    assert recovered["lookup_status"] == "OWNER_RECORD_MATCHED"
+    assert {k: v for k, v in recovered.items() if k != "lookup_status"} == observed
+    absent = _call(second, token, "ck_checkpoints", {
+        "scope_id": "alpha", "work_id": "not-recorded"})
+    assert absent["lookup_status"] == "OWNER_RECORD_NOT_FOUND"
+    assert absent["count"] == 102 and "record" not in absent
+    other = _call(second, token, "ck_checkpoints", {
+        "scope_id": "beta", "work_id": receipt["work_id"]})
+    assert other["lookup_status"] == "OWNER_RECORD_NOT_FOUND"
+    assert other["count"] == 0 and "record" not in other
+    conflict = second.post("/mcp", headers={"Authorization": f"Bearer {token}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+              "params": {"name": "ck_checkpoints", "arguments": {
+                  "scope_id": "alpha", "receipt": receipt, "work_id": receipt["work_id"]}}})
+    assert "CK_CHECKPOINT_SELECTOR_CONFLICT" in conflict.json()["error"]["message"]
     # Mismatch is an error, not absence or a new action.
     for scope, wrong in [("beta", receipt), ("alpha", dict(receipt, work_id="wrong")),
                          ("alpha", dict(receipt, entry_hash="0"*64)),
@@ -83,3 +100,49 @@ def test_handoff_exact_receipt_and_scope_survive_new_instance(tmp_path, monkeypa
     assert denied["status"] == "BLOCKED_PERMISSION"
     assert denied["action_result"]["error"] == "CK_TOOL_SCOPE_MISMATCH"
     assert second.post("/mcp", json={"jsonrpc":"2.0", "id":1, "method":"tools/list"}).status_code == 401
+
+
+def test_work_id_readback_rejects_ambiguous_owner_records_without_new_action(tmp_path):
+    import pytest
+    from continuity_kernel.state import CheckpointLedger
+    from iris_core_runtime.errors import RuntimeGuardError
+
+    ledger = CheckpointLedger(tmp_path, "alpha")
+    ledger.save_checkpoint({"scope_id": "alpha", "work_id": "same"})
+    ledger.save_checkpoint({"scope_id": "alpha", "work_id": "same"})
+    with pytest.raises(RuntimeGuardError, match="CK_WORK_RECEIPT_AMBIGUOUS"):
+        ledger.read_work_checkpoint("same")
+    with pytest.raises(RuntimeGuardError, match="CK_WORK_ID_INVALID"):
+        ledger.read_work_checkpoint(" ")
+    assert ledger.read_recent()["count"] == 2
+
+
+def test_remote_work_id_readback_resolves_in_one_verified_owner_snapshot():
+    from continuity_kernel.storage import SupabaseHttpCheckpointLedger
+    from continuity_kernel.state import GENESIS_HASH, checkpoint_receipt
+
+    record = {
+        "scope_id": "alpha", "sequence": 1, "created_at": "2026-12-29T00:00:00Z",
+        "previous_hash": GENESIS_HASH, "entry_hash": "a" * 64,
+        "checkpoint": {"scope_id": "alpha", "work_id": "gha-123", "action_result": {"status": "SUCCESS"}},
+    }
+
+    class OwnerStub:
+        def __init__(self):
+            self.calls = []
+
+        def request(self, method, path):
+            self.calls.append((method, path))
+            return {"scope_id": "alpha", "verification": {"valid": True, "count": 1, "head": "a" * 64},
+                    "records": [record]}
+
+    owner = OwnerStub()
+    ledger = SupabaseHttpCheckpointLedger("alpha", client=owner)
+    recovered = ledger.read_work_checkpoint("gha-123")
+    assert recovered["lookup_status"] == "OWNER_RECORD_MATCHED"
+    assert recovered["receipt"] == checkpoint_receipt("alpha", record)
+    assert recovered["record"] == record
+    assert owner.calls == [("GET", "/ck-checkpoints/alpha")]
+    missing = ledger.read_work_checkpoint("gha-999")
+    assert missing["lookup_status"] == "OWNER_RECORD_NOT_FOUND"
+    assert "record" not in missing and owner.calls == [("GET", "/ck-checkpoints/alpha")] * 2

@@ -154,6 +154,7 @@ The seven-layer Continuity Kernel is integrated as a namespaced application in t
 
 - CK status and tool catalog: `/continuity/health` and `/continuity/tools`.
 - CK MCP endpoint: `/continuity/mcp`.
+- Existing `ck_checkpoints` can recover an owner checkpoint by exact receipt or a known `work_id` (for example an original GitHub Actions work identity) within the selected authorized scope. This uses one complete verified owner snapshot, returns a unique recorded result or an explicit missing/ambiguous outcome, and never dispatches or authorizes retry. An absent record does not establish that an operation never executed. Existing receipt and recent-window behavior are unchanged.
 - Existing IRIS routes, `/mcp`, and the IRIS tool catalog remain unchanged.
 - CK uses the existing IRIS server-owned tool handlers through explicit adapters and keeps its own append-only checkpoint chain under the runtime workspace.
 - Mutating capabilities are disabled by default (`CK_MUTATIONS_ENABLED=false`) and also require per-request authorization. The current independent-verifier adapter is intentionally unconfigured, so CK does not claim `COMPLETED_VERIFIED`.

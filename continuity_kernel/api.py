@@ -52,10 +52,11 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             },
             {
                 "name": "ck_checkpoints",
-                "description": "Read the latest append-only Continuity Kernel checkpoints and verify their hash chain.",
+                "description": "Read verified checkpoints, or recover an exact record using its receipt or known work ID without executing work.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {"scope_id": {"type": "string", "default": "default"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                    "work_id": {"type": "string", "minLength": 1, "maxLength": 160, "description": "Known work ID in the selected scope; read only, never dispatch."},
                     "receipt": {"type": "object", "properties": {"scope_id": {"type": "string"}, "work_id": {"type": "string"}, "sequence": {"type": "integer", "minimum": 1}, "entry_hash": {"type": "string"}}, "required": ["scope_id", "work_id", "sequence", "entry_hash"]}},
                 },
             },
@@ -99,8 +100,12 @@ def create_continuity_app(tool_context, iris_catalog, oauth_store, workspace: Pa
             scope_id = arguments.get("scope_id", "default")
             scoped_workspace = tool_context.resolve_scope(scope_id)
             store = get_checkpoint_ledger(scoped_workspace / "continuity-kernel", scope_id)
+            if "receipt" in arguments and "work_id" in arguments:
+                raise ValueError("CK_CHECKPOINT_SELECTOR_CONFLICT")
             if "receipt" in arguments:
                 return store.read_checkpoint(arguments["receipt"])
+            if "work_id" in arguments:
+                return store.read_work_checkpoint(arguments["work_id"])
             return store.read_recent(arguments.get("limit", 20))
         if name == "ck_run":
             required = ("instruction", "tool_name", "arguments")

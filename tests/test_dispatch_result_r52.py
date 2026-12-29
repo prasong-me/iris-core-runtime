@@ -95,3 +95,50 @@ def test_dispatch_result_owner():
 if __name__=="__main__":
     if len(sys.argv)==3:child(Path(sys.argv[1]),sys.argv[2])
     else:test_dispatch_result_owner()
+
+
+def test_existing_rest_and_mcp_dispatch_share_owner_receipt(monkeypatch, tmp_path):
+    """Actual existing REST/MCP adapters expose only owner result metadata."""
+    import hashlib
+    from fastapi.testclient import TestClient
+    from iris_core_runtime.api import create_app
+    monkeypatch.setenv("IRIS_API_TOKEN", "dispatch-fixture-token")
+    monkeypatch.setenv("IRIS_STORAGE_BACKEND", "file")
+    monkeypatch.setenv("IRIS_PRIMARY_ROUTE", "primary")
+    monkeypatch.setenv("IRIS_SECONDARY_ROUTE", "secondary")
+    private_fixture = "private-route-output-fixture"
+    routes = {
+        "primary": {"kind": "command", "config": {"argv": [sys.executable, "-c", f"print({private_fixture!r})"]}},
+        "secondary": {"kind": "command", "config": {"argv": [sys.executable, "-c", "print('unused')"]}},
+    }
+    monkeypatch.setenv("IRIS_ROUTES", json.dumps(routes))
+    headers = {"Authorization": "Bearer dispatch-fixture-token"}
+    client = TestClient(create_app(tmp_path))
+    exact = (private_fixture + "\n").encode()
+    args = {"scope_id": "dispatch-owner-fixture", "payload": {"op": "fixture"}}
+    rest = client.post("/run", headers=headers, json={**args, "evidence_id": "rest-fixture"})
+    mobile = client.post("/command", headers=headers, json={"scope_id": args["scope_id"], "evidence_id": "command-fixture", "command": "fixture owner operation"})
+    mcp = client.post("/mcp", headers=headers, json={
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "iris_dispatch", "arguments": {**args, "evidence_id": "mcp-fixture"}},
+    })
+    for resp in (rest, mobile, mcp):
+        assert resp.status_code == 200, resp.text
+        assert private_fixture not in resp.text
+    result = json.loads(mcp.json()["result"]["content"][0]["text"])
+    for data in (rest.json(), mobile.json(), result):
+        assert data["success"] is True and data["prior_effect_unresolved"] is False
+        assert data["output_retention"]["status"] == "RETAINED_LOCAL"
+        assert data["output_retention"]["sha256"] == hashlib.sha256(exact).hexdigest()
+        assert data["attempts"][0]["effect_observation"] == "PROCESS_EXIT_ZERO"
+        assert "output" not in data
+    state = client.get("/state/" + args["scope_id"], headers=headers)
+    assert state.status_code == 200
+    assert state.json()["ledger"]["valid"] is True
+    assert private_fixture not in state.text
+    assert {e["payload"]["evidence_id"] for e in state.json()["entries"] if e["event_type"] == "DISPATCH_FINISHED"} == {"rest-fixture:result", "command-fixture:result", "mcp-fixture:result"}
+    assert client.get("/state/" + args["scope_id"]).status_code == 401
+    for artifact in tmp_path.rglob("*.result"):
+        assert artifact.stat().st_mode & 0o077 == 0
+        assert artifact.read_bytes() == exact
+    assert len(list(tmp_path.rglob("*.result"))) == 3

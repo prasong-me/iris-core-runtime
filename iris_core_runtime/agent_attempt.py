@@ -6,6 +6,8 @@ from .errors import RuntimeGuardError
 from .evidence import EvidenceLedger
 from .security import exclusive_lock
 from .local_agent_output import recover_local_output
+from .supabase_http import SupabaseHttpEvidenceLedger
+from .remote_result import read_result_events, recover_remote_output
 
 RUN = re.compile(r"openai-run-[0-9a-f]{32}\Z")
 TRACE = re.compile(r"iris-trace-[0-9a-f]{32}\Z")
@@ -47,7 +49,11 @@ def _owner_snapshot(ledger: Any):
 
 def require_exact_agent_event(ledger: Any, event_type: str, payload: dict) -> dict:
     """Read exact owner association; missing acknowledgement cannot launch compute."""
-    verified, rows, _ = _owner_snapshot(ledger)
+    if isinstance(ledger, SupabaseHttpEvidenceLedger):
+        run_id = payload.get("run_evidence_id") if event_type == "openai_agent_run_registered" else payload.get("evidence_id")
+        verified, rows = read_result_events(ledger, "agent", run_id, payload.get("request_evidence_id"))
+    else:
+        verified, rows, _ = _owner_snapshot(ledger)
     matching = [row for row in rows if isinstance(row, dict)
                 and isinstance(row.get("payload"), dict)
                 and row["payload"].get("evidence_id") == payload["evidence_id"]]
@@ -62,7 +68,13 @@ def resolve_agent_attempt(ledger: Any, request_id: str, run_id: str | None=None)
     """Existing authorized owner only. Metadata resolution, no compute, no writes."""
     if not _valid_request(request_id) or (run_id is not None and not _valid_run(run_id)):
         raise RuntimeGuardError("AGENT_ATTEMPT_IDENTITY_INVALID")
-    _, rows, complete = _owner_snapshot(ledger)
+    if isinstance(ledger, SupabaseHttpEvidenceLedger) and run_id is not None:
+        _, rows = read_result_events(ledger,"agent",run_id,request_id)
+        # Exact pair lookup covers these two identifiers, not the full chain
+        # or an unbounded request-wide search for other attempts.
+        complete = True
+    else:
+        _, rows, complete = _owner_snapshot(ledger)
     by_id={}
     request_runs=set()
     for i,row in enumerate(rows):
@@ -130,6 +142,22 @@ def recover_agent_attempt_output(workspace, ledger, request_id, run_id=None):
     resolved=resolve_agent_attempt(ledger,request_id,run_id)
     if resolved["status"] not in ("REGISTERED_COMPLETION_RECORDED","LEGACY_COMPLETION_RECORDED"):
         return resolved
+    if isinstance(ledger,SupabaseHttpEvidenceLedger):
+        completion=resolved["completion"]
+        if completion.get("output_retention_status")!="RETAINED_REMOTE":
+            return {**resolved,"output_status":completion.get("output_retention_status","REMOTE_RESULT_OWNER_UNBOUND")}
+        metadata={"artifact":completion.get("output_artifact"),"encoding":"utf8-text",
+                  "bytes":completion.get("output_bytes"),"sha256":completion.get("output_sha256")}
+        raw=recover_remote_output(ledger,"agent",resolved["run_id"],metadata,request_id)
+        try:
+            output=raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise RuntimeGuardError("REMOTE_RESULT_BYTES_INVALID") from exc
+        if type(completion.get("output_chars")) is not int or len(output)!=completion["output_chars"]:
+            raise RuntimeGuardError("REMOTE_RESULT_LENGTH_MISMATCH")
+        return {**resolved,"private_result":{"status":"RECOVERED_EXISTING_RESULT","final_output":output,
+                    "task_execution_status":"UNKNOWN","owner_evidence_read_back":True,
+                    "full_chain_verified":False}}
     if not isinstance(ledger,EvidenceLedger):
         return {**resolved,"output_status":"REMOTE_RESULT_OWNER_UNBOUND"}
     return {**resolved,"private_result":recover_local_output(workspace,ledger,request_id,resolved["run_id"])}

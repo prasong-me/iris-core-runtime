@@ -17,6 +17,8 @@ from .errors import RuntimeGuardError
 from .evidence import EvidenceLedger
 from .local_agent_output import retain_local_output
 from .agent_attempt import register_agent_attempt, require_exact_agent_event
+from .supabase_http import SupabaseHttpEvidenceLedger
+from .remote_result import retain_remote_output
 from .storage import get_ledger, storage_backend_name
 from .tools import ToolContext, dispatch
 from continuity_kernel.agent_events import AgentLifecycleHooks, ShellEventRuntime, SHELL_COMMANDS
@@ -230,6 +232,20 @@ async def execute_openai_agent(
             payload["output_artifact"] = await asyncio.to_thread(
                 retain_local_output, workspace, ledger, run_evidence_id, output_text
             )
+            payload["output_retention_status"] = "RETAINED_LOCAL"
+        elif isinstance(ledger, SupabaseHttpEvidenceLedger):
+            try:
+                retained = await asyncio.to_thread(retain_remote_output, ledger, "agent",
+                    run_evidence_id, output_text.encode("utf-8"), "utf8-text", evidence_id)
+                payload["output_artifact"] = retained["artifact"]
+                payload["output_bytes"] = retained["bytes"]
+                payload["output_retention_status"] = retained["status"]
+            except (RuntimeGuardError, OSError, ValueError, UnicodeError):
+                # The provider returned a result. Retention is a separate
+                # observation and cannot turn completed compute into a retry.
+                payload["output_retention_status"] = "REMOTE_RESULT_RETENTION_UNRESOLVED"
+        else:
+            payload["output_retention_status"] = "REMOTE_RESULT_OWNER_UNBOUND"
         await asyncio.to_thread(ledger.append, "openai_agent_run_completed", payload)
         await recorder.emit_async("agent_run_completed", "OBSERVED", {
             "trace_id": trace_id, "evidence_id": run_evidence_id,
@@ -260,5 +276,6 @@ async def execute_openai_agent(
         "dispatch_calls": dispatch_state["calls"],
         "shell_calls": shell_state["calls"],
         "event_warnings": list(recorder.warnings),
+        "output_retention_status": payload["output_retention_status"],
         "final_output": output_text,
     }

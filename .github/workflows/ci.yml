@@ -41,5 +41,6 @@ jobs:
         run: |
           node tests/test_gateway_pagination.mjs
           node tests/test_gateway_actions_auth.mjs
+          node tests/test_gateway_remote_results.mjs
       - name: Verify autonomous worker receipt and recovery behavior
         run: node tests/test_edge_worker_recovery.mjs

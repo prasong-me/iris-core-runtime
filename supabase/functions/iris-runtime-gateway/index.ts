@@ -163,12 +163,32 @@ function completionResultMetadata(id: ResultIdentity,finish: any,name: string) {
     throw new ResultOwnerError("RESULT_OUTPUT_ASSOCIATION_INVALID");
   return {artifact,encoding,bytes,sha256:hash};
 }
+const REQUEST_ASSOCIATION_INTEGRITY = "exact_request_association_and_candidate_event_hash_links";
+async function resolveAgentRequest(scope: string, body: any) {
+  if(body.kind!=="agent" || typeof body.request_id!=="string" || !body.request_id.trim()
+      || body.identity!==undefined) throw new ResultOwnerError("RESULT_AGENT_REQUEST_IDENTITY_INVALID",400);
+  const {data,error}=await admin.rpc("iris_resolve_agent_request",{
+    p_scope_id:scope,p_request_id:body.request_id,
+  });
+  if(error || data?.scope_id!==scope || data.request_id!==body.request_id
+      || data.integrity!==REQUEST_ASSOCIATION_INTEGRITY
+      || !Number.isSafeInteger(data.run_count) || data.run_count<0
+      || !Array.isArray(data.run_ids) || data.run_ids.length!==Math.min(data.run_count,2)
+      || new Set(data.run_ids).size!==data.run_ids.length
+      || data.run_ids.some((id:unknown)=>typeof id!=="string" || !/^openai-run-[0-9a-f]{32}$/.test(id)))
+    throw new ResultOwnerError("AGENT_REQUEST_ASSOCIATION_UNVERIFIED");
+  return json({scope_id:scope,kind:"agent",request_id:body.request_id,
+    run_ids:data.run_ids,run_count:data.run_count,run_ids_complete:data.run_count===data.run_ids.length,
+    verification:{valid:true,integrity:REQUEST_ASSOCIATION_INTEGRITY,full_chain_verified:false}});
+}
 async function handleResultOwner(req: Request,scope: string) {
   let body: any;
   try {body=await req.json();} catch {throw new ResultOwnerError("RESULT_BODY_REQUIRED",400);}
-  const id=resultIdentity(body);
+  if(!body || typeof body!=="object" || Array.isArray(body)) throw new ResultOwnerError("RESULT_BODY_REQUIRED",400);
   if(body.scope_id!==undefined && body.scope_id!==scope) throw new ResultOwnerError("RESULT_SCOPE_MISMATCH",403);
   const operation=body.operation;
+  if(operation==="resolve_agent_request") return resolveAgentRequest(scope,body);
+  const id=resultIdentity(body);
   if(!["evidence","retain","recover"].includes(operation)) throw new ResultOwnerError("RESULT_OPERATION_INVALID",400);
   const {start,finish}=await resultEventPair(scope,id);
   const owner={scope_id:scope,...id,verification:resultProof()};

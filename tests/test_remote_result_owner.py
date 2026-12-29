@@ -44,9 +44,19 @@ class Gateway:
                 raise RuntimeGuardError("synthetic completion response lost")
             return row
         assert path == "/runtime-results/" + self.scope
-        op,kind,identity = payload["operation"],payload["kind"],payload["identity"]
+        op,kind,identity = payload["operation"],payload["kind"],payload.get("identity")
         req = payload.get("request_id")
         self.operations.append((op,kind,identity))
+        if op=="resolve_agent_request":
+            assert kind=="agent" and identity is None
+            ids=sorted({r["payload"].get("run_evidence_id",r["payload"]["evidence_id"])
+                for r in self.rows.values()
+                if r["event_type"] in ("openai_agent_run_registered","openai_agent_run_completed")
+                and r["payload"].get("request_evidence_id")==req})
+            return {"scope_id":self.scope,"kind":"agent","request_id":req,"run_ids":ids[:2],
+                    "run_count":len(ids),"run_ids_complete":len(ids)<=2,
+                    "verification":{"valid":True,"integrity":"exact_request_association_and_candidate_event_hash_links",
+                    "full_chain_verified":False}}
         proof = {"valid":True,"integrity":"exact_event_hash_and_previous_link","full_chain_verified":False}
         owner={"scope_id":self.scope,"kind":kind,"identity":identity,"verification":proof}
         if kind=="agent":
@@ -174,7 +184,12 @@ def test_direct_agent_exact_owner_recovery(monkeypatch,tmp_path,retention_failur
         assert result["output_retention_status"]==expected
     registration=next(r["payload"] for r in spy.rows.values() if r["event_type"]=="openai_agent_run_registered")
     run_id=registration["run_evidence_id"]
-    recovered=recover_agent_attempt_output(tmp_path,SupabaseHttpEvidenceLedger(scope,spy),"agent-request",run_id)
+    # Simulate aging the actual association outside the normal recent window.
+    for i in range(101):
+        ledger.append("unrelated",{"evidence_id":f"unrelated-{i}"})
+    recovered=recover_agent_attempt_output(tmp_path,SupabaseHttpEvidenceLedger(scope,spy),"agent-request")
+    exact=recover_agent_attempt_output(tmp_path,SupabaseHttpEvidenceLedger(scope,spy),"agent-request",run_id)
+    assert recovered == exact
     assert recovered["status"]=="REGISTERED_COMPLETION_RECORDED"
     if retention_failure:
         assert recovered["output_status"]=="REMOTE_RESULT_RETENTION_UNRESOLVED"
@@ -184,3 +199,25 @@ def test_direct_agent_exact_owner_recovery(monkeypatch,tmp_path,retention_failur
         assert len(spy.objects)==1
     assert "remote private synthetic" not in json.dumps(spy.rows)
     assert len(calls)==1
+
+
+def test_remote_request_association_absent_ambiguous_and_wrong_scope(tmp_path):
+    spy=Gateway("owner")
+    ledger=SupabaseHttpEvidenceLedger("owner",spy)
+    assert resolve_agent_attempt(ledger,"absent")=={"status":"ATTEMPT_NOT_RECORDED","effect_authorized":False,"association_scope":"EXACT_REQUEST_METADATA"}
+    for i in range(3):
+        run="openai-run-"+str(i)*32
+        ledger.append("openai_agent_run_registered",{"evidence_id":run+":registered","run_evidence_id":run,
+            "request_evidence_id":"same","status":"attempt_registered","trace_id":"iris-trace-"+str(i)*32,"model":"synthetic"})
+    observed=resolve_agent_attempt(ledger,"same")
+    assert observed=={"status":"AMBIGUOUS_REQUEST","run_ids":["openai-run-"+"0"*32,"openai-run-"+"1"*32],
+                      "run_count":3,"run_ids_complete":False,"effect_authorized":False}
+    assert "private_result" not in recover_agent_attempt_output(tmp_path,ledger,"same")
+    assert [op for op,_,_ in spy.operations]==["resolve_agent_request"]*3
+    class Unverified(Gateway):
+        def request(self,*args,**kwargs):
+            data=super().request(*args,**kwargs)
+            data["scope_id"]="foreign"
+            return data
+    with pytest.raises(RuntimeGuardError,match="REMOTE_AGENT_REQUEST_ASSOCIATION_UNVERIFIED"):
+        resolve_agent_attempt(SupabaseHttpEvidenceLedger("owner",Unverified("owner")),"same")

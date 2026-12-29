@@ -35,7 +35,16 @@
       <div class="panel-title"><div><h2>GitHub Actions · Runtime ตามรอบงาน</h2></div><span class="tag">NO WEB SERVER</span></div>
       <p class="hint">ใช้บัญชี GitHub ที่มีสิทธิ์ของ repository เลือก Run workflow บน branch main: read-state อ่านสถานะ, resume-reconstruct reconstruct บริบทจากแหล่งเดิม, resume อ่านผลเก่าด้วย Receipt, verify ทดสอบโค้ด</p>
       <a class="send" href="https://github.com/prasong-me/iris-core-runtime/actions/workflows/autonomous-worker.yml" style="display:block;text-align:center;text-decoration:none">เปิด Run workflow บน GitHub</a>
-      <p class="hint">เปิด Run Summary จาก GitHub เพื่อคัดลอก JSON receipt (scope_id, work_id, sequence, entry_hash) สำหรับ resume โดยไม่รัน action เดิมซ้ำ หน้า Pages นี้ไม่เก็บ token ไม่เปิด MCP server และไม่ใช่ที่เก็บสถานะหลัก</p>
+      <p class="hint">หลังงานเสร็จ เปิด Run Summary จาก GitHub แล้วดาวน์โหลด artifact ชื่อ iris-owner-receipt (ZIP) ใช้แอป Files บน iPhone แตะ ZIP เพื่อแตกไฟล์ จากนั้นเลือก iris-owner-receipt.json ด้านล่าง</p>
+      <a href="https://github.com/prasong-me/iris-core-runtime/actions/workflows/autonomous-worker.yml" id="actions-receipt-source">ดู Run / Artifacts บน GitHub</a>
+      <label>นำเข้า Receipt เดิม<input id="actions-receipt-file" type="file" accept=".json,application/json"></label>
+      <p id="actions-receipt-status" class="hint" aria-live="polite">ยังไม่ได้นำเข้าไฟล์ · ไม่ส่งข้อมูลหรือ Token ออกจากหน้านี้</p>
+      <div id="actions-receipt-details" hidden>
+        <pre id="actions-receipt-meta"></pre>
+        <label>Receipt สำหรับ resume (เลือกและคัดลอกได้)<textarea id="actions-receipt-value" rows="5" readonly></textarea></label>
+        <button id="actions-receipt-copy" class="copy" type="button">คัดลอก Receipt</button>
+        <p class="hint">กลับไป Run workflow บน branch main เลือก operation = resume แล้ววาง Receipt ในช่อง receipt เพื่ออ่านผลเดิมจาก Storage Owner จริง การนำเข้าไฟล์เพียงตรวจรูปแบบข้อมูล ไม่ได้ยืนยัน Owner หรือสิทธิ์ และไม่เรียก workflow อัตโนมัติ</p>
+      </div>
     </section>
     <details class="panel">
       <summary>การเชื่อมต่อ HTTP/OAuth แบบเดิม (ไม่จำเป็นสำหรับ Actions)</summary>

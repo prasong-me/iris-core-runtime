@@ -1,4 +1,4 @@
-const CACHE="iris-mobile-shell-v5";
+const CACHE="iris-mobile-shell-v6";
 const SHELL=["./command.html","./command.css","./command.js","./dispatch-readback.js","./manifest.webmanifest","./iris-icon.svg"];
 const STATIC=new Set(SHELL.map(asset=>new URL(asset,self.location.href).href));
 self.addEventListener("install",event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));

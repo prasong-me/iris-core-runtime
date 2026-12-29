@@ -13,6 +13,7 @@
   <link rel="apple-touch-icon" href="./iris-icon.svg">
   <title>IRIS — Command Console</title>
   <link rel="stylesheet" href="./command.css">
+  <script src="./dispatch-readback.js" defer></script>
   <script src="./command.js" defer></script>
 </head>
 <body>
@@ -59,6 +60,8 @@
       <label class="command-label" for="command">พิมพ์สิ่งที่ต้องการให้ IRIS ทำ</label>
       <textarea id="command" rows="4" placeholder="เช่น ตรวจหลักฐานล่าสุดของ scope default หรือสั่งให้ agent ตรวจ configuration-web"></textarea>
       <button id="send" class="send" type="button">ส่งคำสั่ง <span>→</span></button>
+      <button id="new-work" class="copy" type="button">เริ่มงานใหม่ด้วยคำสั่งนี้</button>
+      <p class="hint">ในหน้านี้ การส่งข้อความเดิมใน scope เดิมใช้ Evidence ID เดิม แม้ผลตอบกลับหาย ดูหลักฐานก่อนส่งซ้ำ หากต้องการเริ่มงานใหม่จริงให้กดปุ่มเริ่มงานใหม่ก่อนส่ง ID อยู่ในหน่วยความจำของหน้านี้เท่านั้น</p>
       <p class="hint">คำสั่งตรวจสถานะ/หลักฐาน/เครื่องมือทำงานแบบอ่านอย่างเดียว ส่วนคำสั่งอื่นจะส่งให้ route ที่ตั้งค่าไว้ฝั่ง Runtime เท่านั้น หากยังไม่ได้ตั้งค่า route ระบบจะปฏิเสธโดยไม่รันงาน</p>
     </section>
     <section class="panel output">

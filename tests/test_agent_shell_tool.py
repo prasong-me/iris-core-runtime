@@ -28,7 +28,7 @@ def test_agent_can_call_bounded_shell_tool_and_receives_results(monkeypatch, tmp
             self.entries = []
 
         def append(self, event, payload):
-            self.entries.append({"event": event, "payload": payload})
+            self.entries.append({"event_type": event, "payload": payload})
 
         def verify(self):
             return {"valid": True, "entries": len(self.entries)}

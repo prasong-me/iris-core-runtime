@@ -52,6 +52,31 @@ function parseFeed(raw: string, maxItems: number) {
     return { title, link, published, summary };
   }).filter((item) => item.title && item.link);
 }
+// RSS 2.0 permits zero items. Only recognize the complete observed arXiv
+// category-channel envelope; a malformed, truncated, HTML, or wrong-category
+// response still follows the previous recovery path.
+function confirmedEmptyArxiv(raw: string, url: string, contentType: string) {
+  const category = /^https:\/\/rss\.arxiv\.org\/rss\/(cs\.(?:NI|DC|SE))$/.exec(url)?.[1];
+  if (!category || !/^application\/rss\+xml(?:\s*;|$)/i.test(contentType)) return null;
+  const envelope = /^\s*(?:<\?xml version=(['"])1\.0\1 encoding=(['"])UTF-8\2\?>\s*)?<rss\s+([^<>]+)>\s*<channel>\s*([\s\S]*?)\s*<\/channel>\s*<\/rss>\s*$/.exec(raw);
+  if (!envelope) return null;
+  const attrs = [...envelope[3].matchAll(/(?:^|\s)([\w:.-]+)=(['"])([^<>&'"]+)\2(?=\s|$)/g)];
+  if (attrs.length !== 5 || new Set(attrs.map(a => a[1])).size !== 5 ||
+      envelope[3].replace(/(?:^|\s)([\w:.-]+)=(['"])([^<>&'"]+)\2(?=\s|$)/g, "").trim()) return null;
+  const namespaces = Object.fromEntries(attrs.map(a => [a[1], a[3]]));
+  if (namespaces.version !== "2.0" || namespaces["xmlns:atom"] !== "http://www.w3.org/2005/Atom" ||
+      namespaces["xmlns:arxiv"] !== "http://arxiv.org/schemas/atom" ||
+      namespaces["xmlns:dc"] !== "http://purl.org/dc/elements/1.1/" ||
+      namespaces["xmlns:content"] !== "http://purl.org/rss/1.0/modules/content/") return null;
+  // arXiv's metadata-only channel has no item, entry or error elements.
+  const fields = /^<title>([^<>&]+)<\/title>\s*<link>([^<>&]+)<\/link>\s*<description>([^<>&]+)<\/description>\s*<atom:link href=(['"])([^<>&'"]+)\4 rel=(['"])self\6 type=(['"])application\/rss\+xml\7\s*\/>\s*<docs>http:\/\/www\.rssboard\.org\/rss-specification<\/docs>\s*<language>en-us<\/language>\s*<lastBuildDate>([^<>&]+)<\/lastBuildDate>\s*<managingEditor>rss-help@arxiv\.org<\/managingEditor>\s*<pubDate>([^<>&]+)<\/pubDate>\s*<skipDays>\s*<day>Sunday<\/day>\s*<day>Saturday<\/day>\s*<\/skipDays>$/.exec(envelope[4]);
+  const expectedLink = url.replace(/^https:/,"http:");
+  if (!fields || fields[1] !== category + " updates on arXiv.org" ||
+      fields[3] !== category + " updates on the arXiv.org e-print archive." ||
+      ![url, expectedLink].includes(fields[2]) || ![url, expectedLink].includes(fields[5]) ||
+      !Number.isFinite(Date.parse(fields[8])) || !Number.isFinite(Date.parse(fields[9]))) return null;
+  return { last_build_date: fields[8], pub_date: fields[9] };
+}
 async function appendEvidence(scope: string, eventType: string, payload: Record<string, unknown>) {
   const { data, error } = await admin.rpc("iris_append_evidence", {
     p_scope_id: scope, p_event_type: eventType, p_payload: payload,
@@ -101,6 +126,7 @@ async function collectNews(scope: string, maxItems: number, selectedSources: rea
       new Set(selectedSources).size !== selectedSources.length) throw new Error("NEWS_SELECTED_SOURCES_INVALID");
   const collected: NewsItem[] = [], recovered: NewsItem[] = [];
   const errors: Record<string, string>[] = [];
+  const confirmedEmpty: Record<string, string>[] = [];
   const counts: Record<string, number> = {};
   for (const source of selectedSources) {
     const url = FEEDS.find(([name]) => name === source)![1];
@@ -110,9 +136,17 @@ async function collectNews(scope: string, maxItems: number, selectedSources: rea
         signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) throw new Error("NEWS_FEED_HTTP_" + response.status);
-      const raw = (await response.text()).slice(0, 2_000_000);
+      const body = await response.text();
+      const raw = body.slice(0, 2_000_000);
       const items = parseFeed(raw, Math.max(1, Math.min(maxItems, 30)));
-      if (!items.length) throw new Error("NEWS_FEED_NO_VALID_ITEMS");
+      if (!items.length) {
+        const empty = body.length <= 2_000_000
+          ? confirmedEmptyArxiv(raw, url, response.headers?.get("content-type") ?? "") : null;
+        if (!empty) throw new Error("NEWS_FEED_NO_VALID_ITEMS");
+        counts[source] = 0;
+        confirmedEmpty.push({ source, feed_url: url, ...empty });
+        continue;
+      }
       let count = 0;
       for (const item of items) {
         const fingerprint = await sha256(source + "|" + item.link);
@@ -160,6 +194,7 @@ async function collectNews(scope: string, maxItems: number, selectedSources: rea
     partial_success: collected.length > 0,
     source_count: selectedSources.length, feeds: counts, new_items: collected.length,
     items: collected, recovered_items: recovered, errors,
+    attempt_confirmed_empty_sources: confirmedEmpty,
     recovery: errors.length ? { retryable: true, failed_sources: errors.map((e) => e.source) } : null,
     storage: "Supabase append-only evidence ledger",
   };
@@ -222,7 +257,8 @@ function resultEvidence(job: any, workerId: string, result: any) {
   return { evidence_id: "worker-job-" + job.id + "-attempt-" + job.attempts,
     job_id: job.id, job_key: job.job_key, job_type: job.job_type,
     status: result.status, result_summary: result.status === "collected"
-      ? { new_items: result.new_items, feeds: result.feeds } : result,
+      ? { new_items: result.new_items, feeds: result.feeds,
+          ...(result.attempt_confirmed_empty_sources?.length ? { attempt_confirmed_empty_sources: result.attempt_confirmed_empty_sources } : {}) } : result,
     worker_id: workerId };
 }
 function identityMatches(row: any, job: any) {

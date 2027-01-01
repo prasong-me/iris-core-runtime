@@ -1,9 +1,32 @@
 from pathlib import Path
 
+import pytest
+
 from fastapi.testclient import TestClient
 
-from iris_core_runtime.api import create_app
+from iris_core_runtime.api import create_app, _runtime_openai_tool_grants
+from iris_core_runtime.errors import RuntimeGuardError
 from iris_core_runtime.routes import RouteResult, RouteRunner
+
+
+def test_openai_tool_grants_are_runtime_owned_and_validated(monkeypatch):
+    catalog = {"iris_ping": object(), "workspace_write": object()}
+    monkeypatch.delenv("IRIS_OPENAI_TOOL_GRANTS", raising=False)
+    assert _runtime_openai_tool_grants(catalog) == ["iris_ping"]
+
+    monkeypatch.setenv("IRIS_OPENAI_TOOL_GRANTS", '[ "workspace_write" ]')
+    assert _runtime_openai_tool_grants(catalog) == ["workspace_write"]
+
+    for invalid in (
+        '["unknown_tool"]',
+        '["iris_dispatch"]',
+        '["workspace_write", "workspace_write"]',
+        '{"not":"a list"}',
+        'not-json',
+    ):
+        monkeypatch.setenv("IRIS_OPENAI_TOOL_GRANTS", invalid)
+        with pytest.raises(RuntimeGuardError):
+            _runtime_openai_tool_grants(catalog)
 
 
 class SuccessRunner(RouteRunner):

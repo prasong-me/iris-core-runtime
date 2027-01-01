@@ -22,14 +22,15 @@ def test_mobile_runtime_existing_contract(monkeypatch, tmp_path):
     ready = client.get("/ready").json()
     assert ready["agent_models"] == ["primary", "second"]
     assert ready["agent_key_configured"] is False
-    body = {"evidence_id": "test-request", "input": "test", "max_dispatch_calls": 0}
+    monkeypatch.setenv("IRIS_OPENAI_TOOL_GRANTS", '["iris_ping"]')
+    body = {"evidence_id": "test-request", "input": "test"}
     assert client.post("/ai/run", json={**body, "model": "unknown"}).status_code == 422
     assert client.post("/ai/run", json={**body, "model": "second"}).status_code == 503
 
     async def capture(**kwargs):
-        return {"selected": kwargs.get("requested_model"), "dispatch": kwargs["allow_dispatch"]}
+        return {"selected": kwargs.get("requested_model"), "grants": kwargs["granted_tool_names"]}
 
     monkeypatch.setattr(api, "execute_openai_agent", capture)
-    assert client.post("/ai/run", json={**body, "model": "second"}).json() == {"selected": "second", "dispatch": False}
+    assert client.post("/ai/run", json={**body, "model": "second"}).json() == {"selected": "second", "grants": ["iris_ping"]}
     assert client.post("/ai/run", json=body).json()["selected"] is None
     assert client.get("/state/default").json()["entries"] == []

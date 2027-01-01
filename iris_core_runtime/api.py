@@ -27,6 +27,34 @@ from .openai_runtime import execute_openai_agent, configured_models
 SCOPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+DEFAULT_OPENAI_TOOL_GRANTS = (
+    "iris_ping", "iris_state", "iris_summaries", "iris_behavior_report",
+    "iris_news_read", "resume_load", "resume_locate", "resume_reconstruct",
+)
+
+
+def _runtime_openai_tool_grants(tool_catalog: dict) -> list[str]:
+    """Resolve model-visible tools from server-owned runtime configuration."""
+    raw = os.getenv("IRIS_OPENAI_TOOL_GRANTS", "").strip()
+    if not raw:
+        return [name for name in DEFAULT_OPENAI_TOOL_GRANTS if name in tool_catalog]
+    try:
+        grants = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise RuntimeGuardError("IRIS_OPENAI_TOOL_GRANTS_INVALID_JSON") from exc
+    if not isinstance(grants, list) or any(not isinstance(name, str) for name in grants):
+        raise RuntimeGuardError("IRIS_OPENAI_TOOL_GRANTS_MUST_BE_STRING_LIST")
+    if "iris_dispatch" in grants:
+        raise RuntimeGuardError("IRIS_OPENAI_GENERIC_DISPATCH_NOT_GRANTABLE")
+    if len(set(grants)) != len(grants):
+        raise RuntimeGuardError("IRIS_OPENAI_TOOL_GRANTS_DUPLICATE")
+    unknown = sorted(set(grants) - set(tool_catalog))
+    if unknown:
+        raise RuntimeGuardError("IRIS_OPENAI_TOOL_GRANTS_UNKNOWN:" + ",".join(unknown))
+    return grants
+
+
+
 def _resolve_scope_workspace(base_workspace: Path, scope_id: str) -> Path:
     if not SCOPE_RE.fullmatch(scope_id) or ".." in scope_id:
         raise HTTPException(status_code=422, detail=f"Invalid scope_id: {scope_id!r}")
@@ -50,9 +78,7 @@ class OpenAIRunRequest(BaseModel):
     evidence_id: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
     input: str = Field(min_length=1, max_length=20000)
     model: str | None = Field(default=None, min_length=1, max_length=160)
-    allow_dispatch: bool = False
     max_turns: int = Field(default=8, ge=1, le=12)
-    max_dispatch_calls: int = Field(default=4, ge=0, le=8)
 
 
 class CommandRequest(BaseModel):
@@ -220,9 +246,8 @@ def create_app(workspace: Path | None = None, web_dir: Path | None = None) -> Fa
                 workspace=scoped_workspace,
                 tool_context=tool_context,
                 tool_catalog=tool_catalog,
-                allow_dispatch=request.allow_dispatch,
+                granted_tool_names=_runtime_openai_tool_grants(tool_catalog),
                 max_turns=request.max_turns,
-                max_dispatch_calls=request.max_dispatch_calls,
                 **({"requested_model": request.model} if request.model is not None else {}),
             )
         except RuntimeGuardError as exc:

@@ -173,7 +173,7 @@ def test_direct_agent_exact_owner_recovery(monkeypatch,tmp_path,retention_failur
     def execute():
         return asyncio.run(openai_runtime.execute_openai_agent(scope_id=scope,evidence_id="agent-request",
             user_input="synthetic",workspace=tmp_path,tool_context=object(),
-            tool_catalog={"iris_ping":spec},max_shell_calls=0))
+            tool_catalog={"iris_ping":spec},granted_tool_names=["iris_ping"],max_shell_calls=0))
     if ack_failure:
         with pytest.raises(RuntimeGuardError,match="synthetic completion response lost"):
             execute()

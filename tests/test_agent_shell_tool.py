@@ -89,6 +89,7 @@ def test_agent_can_call_bounded_shell_tool_and_receives_results(monkeypatch, tmp
             workspace=tmp_path,
             tool_context=object(),
             tool_catalog={},
+            granted_tool_names=[],
             max_shell_calls=2,
         )
     )

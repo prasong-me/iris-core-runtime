@@ -30,7 +30,7 @@ def test_agents_sdk_runtime_contract():
     assert HookProbe is not None
 
 
-def test_agent_loop_reuses_catalog_and_dispatch_tools(monkeypatch,tmp_path):
+def test_agent_loop_exposes_only_runtime_granted_catalog_tools(monkeypatch,tmp_path):
     from iris_core_runtime import openai_runtime
     from iris_core_runtime.tools import ToolSpec
     class FT:
@@ -48,13 +48,13 @@ def test_agent_loop_reuses_catalog_and_dispatch_tools(monkeypatch,tmp_path):
 
         def read_snapshot(self, limit):
             return self.verify(), self.read_recent(limit)
-    ledger=Ledger(); dispatch_calls=[]; state_reads={"count":0}
+    ledger=Ledger(); state_reads={"count":0}
     async def fake_run(agent,user_input,*,max_turns,run_config,hooks):
         outputs=[]; await hooks.on_agent_start(None,agent)
         for i,name in enumerate(["iris_state","iris_summaries","iris_state","iris_dispatch","iris_dispatch"]):
             tool=next((t for t in agent.tools if t.name==name),None)
             if tool is None: continue
-            args={"scope_id":"scope-a","limit":5} if name!="iris_dispatch" else {"payload":{"unit":i}}
+            args={"scope_id":"scope-a","limit":5}
             raw=json.dumps(args); ctx=SimpleNamespace(tool_call_id=f"call-{i}",tool_name=name,tool_arguments=raw)
             await hooks.on_tool_start(ctx,agent,tool); result=await tool.on_invoke_tool(ctx,raw)
             await hooks.on_tool_end(ctx,agent,tool,result); outputs.append(json.loads(result))
@@ -63,18 +63,15 @@ def test_agent_loop_reuses_catalog_and_dispatch_tools(monkeypatch,tmp_path):
     fake=types.ModuleType("agents"); fake.Agent=Agent; fake.FunctionTool=FT; fake.RunConfig=Config; fake.RunHooks=RH; fake.Runner=SimpleNamespace(run=fake_run)
     monkeypatch.setitem(sys.modules,"agents",fake); monkeypatch.setenv("OPENAI_API_KEY","test"); monkeypatch.setenv("IRIS_OPENAI_MODEL","test")
     monkeypatch.setattr(openai_runtime,"get_ledger",lambda *_:ledger); monkeypatch.setattr(openai_runtime,"storage_backend_name",lambda _: "test")
-    def dispatch(_ctx,args): dispatch_calls.append(args); return {"success":True,"evidence_id":args["evidence_id"]}
-    monkeypatch.setattr(openai_runtime,"dispatch",dispatch)
     catalog={
       "iris_state":ToolSpec("iris_state","Read state",{"type":"object","properties":{"scope_id":{"type":"string"},"limit":{"type":"integer"}}},lambda _c,a: (_ for _ in ()).throw(RuntimeError("temporary read failure")) if state_reads.update(count=state_reads["count"]+1) is None and state_reads["count"] == 1 else {"scope":a["scope_id"]}),
       "iris_summaries":ToolSpec("iris_summaries","Read summaries",{"type":"object","properties":{"scope_id":{"type":"string"},"limit":{"type":"integer"}}},lambda _c,a:{"scope":a["scope_id"]}),
       "iris_summary_save":ToolSpec("iris_summary_save","Write tool must stay hidden",{"type":"object","properties":{}},lambda _c,a:{"saved":True}),
     }
     result=asyncio.run(openai_runtime.execute_openai_agent(scope_id="scope-a",evidence_id="req-1",user_input="continue",
-      workspace=tmp_path,tool_context=object(),tool_catalog=catalog,allow_dispatch=True,max_turns=8,max_dispatch_calls=3))
-    assert result["tool_calls_observed"]==5 and result["dispatch_calls"]==2
+      workspace=tmp_path,tool_context=object(),tool_catalog=catalog,granted_tool_names=["iris_state","iris_summaries"],max_turns=8))
+    assert result["tool_calls_observed"]==3 and result["dispatch_calls"]==0
     assert "temporary read failure" in result["final_output"]
-    assert len(dispatch_calls)==2 and dispatch_calls[0]["evidence_id"]!=dispatch_calls[1]["evidence_id"]
     assert result["evidence_read_back"] is True and "iris_summary_save" not in result["final_output"]
     event_file=tmp_path/"continuity-kernel/agent-events/sessions/req-1/events.tsv"
     assert "tool_call_started" in event_file.read_text() and "tool_call_completed" in event_file.read_text()

@@ -50,7 +50,7 @@ def run_attempt(workspace):
     spec = SimpleNamespace(description="synthetic read", input_schema={"type": "object"}, handler=lambda *_: {})
     return asyncio.run(openai_runtime.execute_openai_agent(
         scope_id="lab", evidence_id=REQUEST, user_input="synthetic",
-        workspace=workspace, tool_context=object(), tool_catalog={"iris_ping": spec}, max_shell_calls=0))
+        workspace=workspace, tool_context=object(), tool_catalog={"iris_ping": spec}, granted_tool_names=["iris_ping"], max_shell_calls=0))
 
 
 @pytest.mark.parametrize("mode", ["before_completion", "after_completion"])

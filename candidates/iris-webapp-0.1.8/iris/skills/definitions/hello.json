@@ -1,0 +1,12 @@
+{
+  "id": "hello",
+  "name": "Hello workflow",
+  "version": "0.1.0",
+  "description": "Writes a message to the task workspace using the echo tool.",
+  "tool_id": "echo",
+  "input_schema": {
+    "type": "object",
+    "properties": {"message": {"type": "string"}},
+    "required": ["message"]
+  }
+}

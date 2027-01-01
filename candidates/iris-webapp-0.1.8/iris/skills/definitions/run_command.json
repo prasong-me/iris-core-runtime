@@ -1,0 +1,16 @@
+{
+  "id": "run_command",
+  "name": "Run an allowlisted command",
+  "version": "0.1.0",
+  "description": "Executes one allowlisted host command in an isolated per-task workspace.",
+  "tool_id": "command_exec",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "executable": {"type": "string", "minLength": 1},
+      "args": {"type": "array", "items": {"type": "string"}, "maxItems": 64},
+      "timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 30}
+    },
+    "required": ["executable"]
+  }
+}

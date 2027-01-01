@@ -1,0 +1,16 @@
+{
+  "id": "delegate_ai_task",
+  "name": "Delegate a task to the configured AI provider",
+  "version": "0.1.0",
+  "description": "Sends a prompt to the configured OpenAI Responses provider using the provider adapter; requires dispatch_ai permission and configured credentials.",
+  "tool_id": "ai_provider_dispatch",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "prompt": {"type": "string", "minLength": 1, "maxLength": 100000},
+      "max_output_tokens": {"type": "integer", "minimum": 1, "maximum": 4096},
+      "timeout_seconds": {"type": "number", "minimum": 1, "maximum": 90}
+    },
+    "required": ["prompt"]
+  }
+}

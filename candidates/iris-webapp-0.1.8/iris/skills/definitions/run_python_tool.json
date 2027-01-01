@@ -1,0 +1,16 @@
+{
+  "id": "run_python_tool",
+  "name": "Run an allowlisted Python module",
+  "version": "0.1.0",
+  "description": "Invokes a trusted Python module registered in IRIS; source code cannot be supplied by the caller.",
+  "tool_id": "python_exec",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "module_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"},
+      "input": {"type": "object"},
+      "timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 30}
+    },
+    "required": ["module_id"]
+  }
+}

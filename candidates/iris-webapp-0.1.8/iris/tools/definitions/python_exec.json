@@ -1,0 +1,9 @@
+{
+  "id": "python_exec",
+  "name": "Allowlisted Python module execution",
+  "version": "0.1.0",
+  "description": "Runs only pre-installed Python modules from iris/python_tools in a bounded subprocess; no submitted source or caller-selected paths.",
+  "permissions": ["execute_python"],
+  "requires_env": ["IRIS_PYTHON_MODULE_ALLOWLIST"],
+  "runtime_handler": "iris.tools.python_runtime:execute_python_tool"
+}

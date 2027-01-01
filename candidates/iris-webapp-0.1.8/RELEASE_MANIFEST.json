@@ -1,0 +1,29 @@
+{
+  "product": "IRIS Web App Candidate",
+  "candidate_version": "0.1.8",
+  "runtime_package": "iris-runtime",
+  "runtime_package_version": "0.2.5",
+  "baseline_candidate": "0.1.4",
+  "increment": "ai_provider_adapter",
+  "core_controller": "iris.core.controller.CoreController",
+  "execution_entrypoint": "CoreController.run_task",
+  "new_controller_created": false,
+  "external_ai_dispatch": "NOT_IMPLEMENTED",
+  "deployment": "NOT_DEPLOYED",
+  "test_result": "49 passed",
+  "javascript_syntax": "PASS",
+  "source_archives_modified": false,
+  "status": "LOCAL_CANDIDATE_NOT_INSTALLED_NOT_DEPLOYED",
+  "implemented_workstreams": [
+    "capability_discovery",
+    "tool_integration_adapter_contract",
+    "allowlisted_python_runtime",
+    "mcp_stdio_transport",
+    "provider_neutral_contract",
+    "openai_responses_adapter"
+  ],
+  "remaining_workstreams": [
+    "live_ai_provider_verification",
+    "evidence_permission_expansion"
+  ]
+}

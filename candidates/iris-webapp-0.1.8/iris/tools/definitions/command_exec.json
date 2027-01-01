@@ -1,0 +1,9 @@
+{
+  "id": "command_exec",
+  "name": "Restricted command execution",
+  "version": "0.1.0",
+  "description": "Runs an explicitly allowlisted executable with argv in the task workspace; no shell or arbitrary source evaluation.",
+  "permissions": ["execute_command"],
+  "requires_env": ["IRIS_COMMAND_ALLOWLIST"],
+  "runtime_handler": "iris.tools.command:execute_command"
+}

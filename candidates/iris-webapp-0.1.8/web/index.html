@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b2d">
+<meta name="description" content="IRIS — Integrated Runtime, Intelligence & Skill Architecture">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<title>IRIS — Control Center</title>
+<style>
+[hidden]{display:none!important}
+:root{color-scheme:dark;--bg:#0b1220;--surface:#111c2e;--surface2:#17243a;--line:#26364e;--text:#edf3fb;--muted:#9aabc2;--accent:#7dd3fc;--accent2:#38bdf8;--good:#86efac;--warn:#fcd34d;--bad:#fca5a5;--radius:16px;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% -10%,#17304b 0,transparent 38%),var(--bg);color:var(--text);min-height:100vh}button,input,textarea,select{font:inherit}button{cursor:pointer}.shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}aside{border-right:1px solid var(--line);background:#0d1727;padding:22px 14px;display:flex;flex-direction:column;gap:24px}.brand{display:flex;align-items:center;gap:12px;padding:0 10px}.brand-mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#7dd3fc,#2563eb);display:grid;place-items:center;color:#061322;font-weight:900;font-size:18px}.brand strong{font-size:16px;letter-spacing:.12em}.brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:0}.nav-label{font-size:10px;text-transform:uppercase;letter-spacing:.16em;color:#71839d;padding:0 12px;margin-bottom:7px}.nav{display:grid;gap:5px}.nav button{border:1px solid transparent;background:transparent;color:#b8c6d9;text-align:left;padding:11px 12px;border-radius:11px;display:flex;align-items:center;gap:12px}.nav button:hover{background:#17243a;color:white}.nav button.active{background:#17334b;border-color:#24506c;color:#e0f2fe}.nav .ico{width:20px;text-align:center;font-size:16px}.side-foot{margin-top:auto;border:1px solid var(--line);background:#111c2e;border-radius:13px;padding:13px;color:var(--muted);font-size:12px;line-height:1.55}.side-foot strong{color:var(--text);display:block;margin-bottom:4px}main{min-width:0}.topbar{height:72px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(16px,3vw,36px);gap:16px;background:#0b1220cc;backdrop-filter:blur(14px);position:sticky;top:0;z-index:5}.top-left{display:flex;align-items:center;gap:12px}.topbar h1{font-size:18px;margin:0;font-weight:650}.topbar p{font-size:12px;color:var(--muted);margin:3px 0 0}.top-actions{display:flex;align-items:center;gap:9px}.pill{border:1px solid var(--line);border-radius:999px;padding:7px 11px;color:var(--muted);font-size:11px;white-space:nowrap}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#64748b;margin-right:6px}.dot.good{background:#4ade80}.dot.bad{background:#fb7185}.content{max-width:1440px;margin:auto;padding:28px clamp(16px,3vw,36px) 60px}.view{display:none;animation:fade .18s ease}.view.active{display:block}@keyframes fade{from{opacity:.4;transform:translateY(4px)}to{opacity:1;transform:none}}.eyebrow{color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.16em;margin:0 0 8px}.page-title{font-size:clamp(24px,3vw,34px);margin:0;font-weight:680;letter-spacing:-.035em}.page-sub{color:var(--muted);margin:8px 0 24px;max-width:720px;line-height:1.6;font-size:14px}.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:15px}.card{background:linear-gradient(160deg,#142238,#101a2b);border:1px solid var(--line);border-radius:var(--radius);padding:18px;min-width:0;box-shadow:0 10px 35px #00000012}.span-3{grid-column:span 3}.span-4{grid-column:span 4}.span-5{grid-column:span 5}.span-6{grid-column:span 6}.span-7{grid-column:span 7}.span-8{grid-column:span 8}.span-12{grid-column:span 12}.card-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.card h2{font-size:14px;margin:0;font-weight:650}.muted{color:var(--muted)}.metric{font-size:28px;font-weight:700;letter-spacing:-.04em;margin:8px 0 2px}.metric-note{font-size:11px;color:var(--muted)}.tag{font-size:10px;border-radius:999px;padding:5px 8px;background:#1c3449;color:#bae6fd;border:1px solid #254861}.tag.good{color:var(--good);background:#123124;border-color:#1c5037}.tag.warn{color:var(--warn);background:#352b13;border-color:#5c481b}.tag.bad{color:var(--bad);background:#3b1c27;border-color:#602638}.btn{border:1px solid #2b5977;background:linear-gradient(180deg,#1c5a7c,#174361);color:#e0f2fe;border-radius:10px;padding:10px 14px;font-size:12px;font-weight:650}.btn:hover{filter:brightness(1.12)}.btn.secondary{background:#17243a;border-color:var(--line);color:#d6e2f1}.btn.ghost{background:transparent;border-color:var(--line);color:var(--muted)}.btn:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;flex-wrap:wrap;gap:8px}.field{display:grid;gap:6px;margin:12px 0}.field label{font-size:11px;color:#a9b9ce}.field input,.field textarea,.field select{width:100%;background:#0b1423;color:var(--text);border:1px solid #2b3d56;border-radius:10px;padding:11px 12px;outline:none}.field input:focus,.field textarea:focus,.field select:focus{border-color:#38bdf8;box-shadow:0 0 0 3px #38bdf81a}.field textarea{min-height:125px;resize:vertical;font-family:ui-monospace,monospace;font-size:12px;line-height:1.55}.helper{font-size:11px;color:var(--muted);line-height:1.5}.output{background:#08111e;border:1px solid #24364d;border-radius:11px;padding:13px;min-height:90px;max-height:390px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8e9;font:11px/1.6 ui-monospace,SFMono-Regular,monospace}.list{display:grid;gap:8px}.list-item{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 0;border-bottom:1px solid #24344a}.list-item:last-child{border-bottom:0}.list-item strong{display:block;font-size:12px}.list-item small{display:block;color:var(--muted);font-size:10px;margin-top:4px}.empty{color:var(--muted);font-size:12px;padding:22px 8px;text-align:center;border:1px dashed #2a3d56;border-radius:12px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:11px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid #25364c;vertical-align:top}th{color:#9aabc2;font-weight:600}td{color:#dce7f4}.mobile-menu{display:none}.toast{position:fixed;bottom:22px;right:22px;background:#17334b;border:1px solid #2c6487;color:#e0f2fe;padding:12px 16px;border-radius:12px;font-size:12px;box-shadow:0 12px 40px #0008;z-index:20;max-width:min(90vw,420px)}.toast.error{background:#3b1c27;border-color:#7f3349;color:#ffe4e6}.mobile-nav{display:none}.auth-gate{position:fixed;inset:0;z-index:100;background:#08111ef5;display:grid;place-items:center;padding:20px}.auth-card{width:min(100%,420px);background:#142238;border:1px solid #2b405d;border-radius:18px;padding:26px;box-shadow:0 24px 80px #0009}.auth-card h1{margin:0 0 8px;font-size:22px}.auth-card p{color:var(--muted);font-size:13px;line-height:1.6}.auth-error{color:#fca5a5;font-size:12px;min-height:18px}
+@media(max-width:1000px){.span-3{grid-column:span 6}.span-4{grid-column:span 6}.span-5,.span-7,.span-8{grid-column:span 12}}
+@media(max-width:700px){.shell{display:block}aside{display:none}.topbar{height:64px;padding:0 15px}.topbar h1{font-size:16px}.topbar p{display:none}.top-actions .pill{display:none}.content{padding:22px 14px 100px}.span-3,.span-4,.span-5,.span-6,.span-7,.span-8,.span-12{grid-column:span 12}.mobile-menu{display:inline-flex}.mobile-nav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;bottom:0;left:0;right:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#0d1727f2;border-top:1px solid var(--line);backdrop-filter:blur(18px);z-index:10}.mobile-nav button{border:0;background:transparent;color:#91a4bd;font-size:10px;padding:7px 2px;display:grid;justify-items:center;gap:4px}.mobile-nav button.active{color:#7dd3fc}.mobile-nav .ico{font-size:17px}.page-title{font-size:26px}.card{padding:15px}.toast{bottom:85px;right:12px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+</style>
+<style>
+.terminal-screen{background:#050b13;color:#d6f5df;border:1px solid #365244;border-radius:10px;padding:14px;min-height:160px;max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,SFMono-Regular,monospace}
+.terminal-row{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,2fr);gap:10px}
+.log-select{max-width:100%;width:100%}
+@media(max-width:700px){.terminal-row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="shell" hidden>
+<aside>
+  <div class="brand"><div class="brand-mark">I</div><div><strong>IRIS</strong><small>CONTROL CENTER</small></div></div>
+  <div><div class="nav-label">Workspace</div><nav class="nav" aria-label="Main navigation">
+    <button class="active" data-view="overview"><span class="ico">◈</span>ภาพรวม</button>
+    <button data-view="tasks"><span class="ico">↗</span>จัดการงาน</button>
+    <button data-view="awpic"><span class="ico">▣</span>AWPIC</button>
+    <button data-view="capabilities"><span class="ico">⌘</span>ความสามารถ</button>
+    <button data-view="evidence"><span class="ico">▤</span>หลักฐานและประวัติ</button>
+  </nav></div>
+  <div class="side-foot"><strong>One IRIS · One Core</strong>หน้าจอเป็นส่วนติดต่อเท่านั้น การอนุญาต การจัดการงาน และการเรียก Runtime อยู่ที่ Core กลาง</div>
+</aside>
+<main>
+  <header class="topbar"><div class="top-left"><button class="btn ghost mobile-menu" id="menuRefresh" aria-label="Refresh">↻</button><div><h1 id="topTitle">ภาพรวมระบบ</h1><p>Integrated Runtime, Intelligence & Skill Architecture</p></div></div><div class="top-actions"><span class="pill"><span class="dot" id="healthDot"></span><span id="healthText">กำลังเชื่อมต่อ</span></span><button class="btn secondary" id="refreshBtn">รีเฟรช</button><button class="btn ghost" id="logoutBtn">ออกจากระบบ</button></div></header>
+  <div class="content">
+    <section class="view active" id="view-overview">
+      <p class="eyebrow">System overview</p><h2 class="page-title">ศูนย์ควบคุม IRIS</h2><p class="page-sub">จุดรวมสำหรับดูสถานะ ส่งงาน ตรวจสอบความสามารถ และติดตามหลักฐาน โดยใช้ Core และ Runtime ชุดเดียวกัน</p>
+      <div class="grid">
+        <article class="card span-3"><div class="card-head"><h2>API Status</h2><span class="tag" id="apiTag">CHECKING</span></div><div class="metric" id="apiMetric">—</div><div class="metric-note" id="apiNote">กำลังตรวจสอบบริการ</div></article>
+        <article class="card span-3"><div class="card-head"><h2>Skills</h2><span class="tag">DISCOVERY</span></div><div class="metric" id="skillCount">—</div><div class="metric-note">รายการความสามารถที่ประกาศไว้</div></article>
+        <article class="card span-3"><div class="card-head"><h2>Tools</h2><span class="tag">REGISTRY</span></div><div class="metric" id="toolCount">—</div><div class="metric-note">เครื่องมือที่ลงทะเบียนไว้</div></article>
+        <article class="card span-3"><div class="card-head"><h2>Evidence</h2><span class="tag">AUDIT</span></div><div class="metric" id="evidenceCount">—</div><div class="metric-note">รายการหลักฐานที่บันทึกไว้</div></article>
+        <article class="card span-7"><div class="card-head"><h2>เริ่มต้นทำงาน</h2><span class="tag good">CORE LINK</span></div><p class="muted" style="font-size:13px;line-height:1.7">ส่งงานผ่าน API กลาง ระบบจะค้นหา Skill ตรวจสิทธิ์ สร้าง Workspace เรียก Handler และบันทึกผลตามวงจรของ Core</p><div class="actions"><button class="btn" data-go="tasks">ส่งงานให้ IRIS</button><button class="btn secondary" data-go="capabilities">ดูความสามารถ</button></div></article>
+        <article class="card span-5"><div class="card-head"><h2>การเชื่อมต่อ</h2><span class="tag">LIVE CHECK</span></div><div class="list"><div class="list-item"><div><strong>FastAPI</strong><small>HTTP service /health</small></div><span class="tag" id="serviceState">ตรวจสอบ</span></div><div class="list-item"><div><strong>Core Controller</strong><small>Capability discovery</small></div><span class="tag" id="coreState">รอตรวจสอบ</span></div><div class="list-item"><div><strong>Runtime</strong><small>Registered handlers</small></div><span class="tag" id="runtimeState">รอตรวจสอบ</span></div></div></article>
+        <article class="card span-12"><div class="card-head"><h2>หลักฐานล่าสุด</h2><button class="btn ghost" data-go="evidence">เปิดทั้งหมด →</button></div><div id="recentEvidence" class="empty">กำลังโหลดหลักฐาน…</div></article>
+      </div>
+    </section>
+    <section class="view" id="view-tasks">
+      <p class="eyebrow">Task orchestration</p><h2 class="page-title">จัดการงาน</h2><p class="page-sub">เลือก Skill ที่ Core ประกาศไว้ ระบุข้อมูลและสิทธิ์ที่อนุญาต แล้วส่งผ่านเส้นทาง run_task เดิม</p>
+      <div class="grid"><article class="card span-7"><div class="card-head"><h2>สร้างงานใหม่</h2><span class="tag">POST /v1/tasks</span></div>
+        <div class="field"><label for="skillSelect">Skill</label><select id="skillSelect"><option value="hello">hello</option></select><div class="helper" id="skillDescription">เลือก Skill จาก Registry</div></div>
+        <div class="field"><label for="taskPayload">Input (JSON)</label><textarea id="taskPayload">{"message":"Hello from IRIS"}</textarea><div class="helper">ข้อมูลต้องตรงกับ Input Schema ของ Skill ที่เลือก</div></div>
+        <div class="field"><label for="taskPermissions">สิทธิ์ที่อนุญาตให้ใช้ (คั่นด้วย comma)</label><input id="taskPermissions" value="execute"><div class="helper">ต้องตรงกับสิทธิ์ที่ Tool ต้องใช้ ระบบ Core จะตรวจสอบก่อนเริ่ม Runtime</div></div>
+        <div class="actions"><button class="btn" id="runTaskBtn">ส่งงานให้ IRIS</button><button class="btn secondary" id="clearTaskBtn">ล้างผลลัพธ์</button></div>
+      </article><article class="card span-5"><div class="card-head"><h2>ผลการทำงาน</h2><span class="tag" id="taskResultTag">WAITING</span></div><div id="taskResult" class="output">ยังไม่มีการส่งงาน</div></article>
+      <article class="card span-7"><div class="card-head"><h2>เทอร์มินอลงาน</h2><span class="tag" id="terminalState">CHECKING</span></div>
+        <p class="helper">คำสั่งรันใน workspace ของงานผ่าน command_exec ของ Core ใช้เฉพาะ executable ที่เซิร์ฟเวอร์อนุญาต ไม่มี shell แบบโต้ตอบ</p>
+        <form id="terminalForm">
+          <div class="terminal-row"><div class="field"><label for="terminalExecutable">Executable</label><input id="terminalExecutable" autocomplete="off" spellcheck="false" placeholder="เช่น pwd" required></div><div class="field"><label for="terminalArgs">Arguments (JSON array)</label><input id="terminalArgs" value="[]" autocomplete="off" spellcheck="false"></div></div>
+          <div class="actions"><button class="btn" id="terminalRun" type="submit" disabled>รันคำสั่ง</button></div>
+        </form>
+        <pre id="terminalOutput" class="terminal-screen" role="log" aria-live="polite">รอคำสั่ง</pre>
+      </article>
+      <article class="card span-5"><div class="card-head"><h2>ล็อกงานที่บันทึกไว้</h2><button class="btn ghost" id="reloadTaskLog" type="button">อ่านใหม่</button></div>
+        <div class="field"><label for="taskLogSelect">Task ID</label><select class="log-select" id="taskLogSelect"><option value="">ยังไม่มีงาน</option></select></div>
+        <pre id="taskLog" class="terminal-screen" role="log" aria-live="polite">ยังไม่มีล็อกงาน</pre>
+      </article></div>
+    </section>
+    <section class="view" id="view-awpic">
+      <p class="eyebrow">AI work package & instruction checklist</p><h2 class="page-title">AWPIC · แบ่งงานและส่งต่อ AI</h2>
+      <p class="page-sub">สร้างชุดคำสั่งเฉพาะผู้รับงาน พร้อมขอบเขต ผลลัพธ์ เกณฑ์ตรวจรับ และ Checklist แต่ละชุดมี ID และประวัติการแก้ไขแยกกัน</p>
+      <div class="grid">
+        <article class="card span-6"><div class="card-head"><h2>สร้าง Work Package</h2><span class="tag">GENERATE</span></div>
+          <form id="awpicForm">
+            <div class="field"><label for="wpTitle">ชื่องาน</label><input id="wpTitle" required maxlength="200" placeholder="เช่น ตรวจสอบโมดูล Evidence"></div>
+            <div class="field"><label for="wpGoal">เป้าหมาย</label><textarea id="wpGoal" required placeholder="ผลลัพธ์หลักที่ต้องการ"></textarea></div>
+            <div class="field"><label for="wpRecipient">AI / ผู้รับงาน</label><input id="wpRecipient" required placeholder="เช่น Copilot / ChatGPT / Agent ID"></div>
+            <div class="field"><label for="wpInstructions">คำสั่งสำหรับผู้รับงาน</label><textarea id="wpInstructions" required placeholder="คำสั่งฉบับสมบูรณ์ที่ AI ต้องอ่านและปฏิบัติตาม"></textarea></div>
+            <div class="field"><label for="wpScope">ขอบเขตงาน</label><textarea id="wpScope" placeholder="สิ่งที่ต้องทำ"></textarea></div>
+            <div class="field"><label for="wpExclusions">สิ่งที่ห้ามทำ / นอกขอบเขต</label><textarea id="wpExclusions" placeholder="เช่น ห้ามแก้ไฟล์ต้นฉบับ ห้าม deploy"></textarea></div>
+            <div class="field"><label for="wpOutputs">ผลลัพธ์ที่ต้องส่ง (หนึ่งรายการต่อบรรทัด)</label><textarea id="wpOutputs" placeholder="รายงานผลตรวจ
+ไฟล์ที่แก้ไข"></textarea></div>
+            <div class="field"><label for="wpAcceptance">เกณฑ์ตรวจรับ (หนึ่งรายการต่อบรรทัด)</label><textarea id="wpAcceptance" placeholder="ทดสอบผ่าน
+มีหลักฐานประกอบ"></textarea></div>
+            <div class="field"><label for="wpChecklist">Checklist (หนึ่งรายการต่อบรรทัด)</label><textarea id="wpChecklist" placeholder="อ่านไฟล์อ้างอิง
+ดำเนินการตามคำสั่ง
+แนบผลทดสอบ"></textarea></div>
+            <div class="actions"><button class="btn" type="submit" id="createWpBtn">สร้าง Work Package</button><button class="btn secondary" type="reset">ล้างฟอร์ม</button></div>
+          </form>
+        </article>
+        <article class="card span-6"><div class="card-head"><h2>Work Packages</h2><button class="btn secondary" id="reloadWp">รีเฟรช</button></div><div id="wpList" class="empty">กำลังโหลด…</div></article>
+      </div>
+      <article class="card" style="margin-top:15px"><div class="card-head"><h2>สถานะการส่งต่อ</h2><span class="tag warn">DISPATCH ADAPTER NOT CONNECTED</span></div><p class="muted" style="font-size:13px;line-height:1.7">ระบบสามารถสร้างและมอบหมาย Work Package พร้อมบันทึก Checklist ได้ แต่ยังไม่มีช่องทางเชื่อมต่อเพื่อ Inject คำสั่งเข้า AI ภายนอกจริง สถานะจึงจะแสดง NOT_SENT จนกว่าจะมี Adapter และหลักฐานการส่งจริง</p></article>
+    </section>
+    <section class="view" id="view-capabilities">
+      <p class="eyebrow">Capability registry</p><h2 class="page-title">ความสามารถของระบบ</h2><p class="page-sub">ข้อมูลนี้อ่านจาก Registry และ Runtime จริง ไม่ใช่รายการที่เขียนคงที่บนหน้าเว็บ</p>
+      <div class="grid"><article class="card span-6"><div class="card-head"><h2>Skills</h2><button class="btn ghost" id="reloadCapabilities">โหลดใหม่</button></div><div id="skillsList" class="empty">กำลังโหลด…</div></article><article class="card span-6"><div class="card-head"><h2>Tools</h2><span class="tag">RUNTIME BINDING</span></div><div id="toolsList" class="empty">กำลังโหลด…</div></article><article class="card span-12"><div class="card-head"><h2>Runtime handlers</h2></div><div id="handlersList" class="empty">กำลังโหลด…</div></article><article class="card span-12"><div class="card-head"><h2>Integration readiness</h2><span class="tag">LIVE DISCOVERY</span></div><div id="integrationList" class="actions">กำลังโหลด…</div></article></div>
+    </section>
+    <section class="view" id="view-evidence">
+      <p class="eyebrow">Evidence & provenance</p><h2 class="page-title">หลักฐานและประวัติ</h2><p class="page-sub">แสดงรายการจาก Evidence Store ที่ API เปิดให้เรียกดูในปัจจุบัน</p>
+      <article class="card"><div class="card-head"><h2>Evidence records</h2><button class="btn secondary" id="reloadEvidence">รีเฟรช</button></div><div class="table-wrap"><table><thead><tr><th>เวลา</th><th>ประเภท</th><th>Task ID</th><th>สถานะ / Event</th><th>Evidence ID</th></tr></thead><tbody id="evidenceRows"><tr><td colspan="5" class="muted">กำลังโหลด…</td></tr></tbody></table></div></article>
+    </section>
+  </div>
+</main>
+</div>
+<nav class="mobile-nav" aria-label="Mobile navigation"><button class="active" data-view="overview"><span class="ico">◈</span>ภาพรวม</button><button data-view="tasks"><span class="ico">↗</span>งาน</button><button data-view="awpic"><span class="ico">▣</span>AWPIC</button><button data-view="capabilities"><span class="ico">⌘</span>ความสามารถ</button><button data-view="evidence"><span class="ico">▤</span>หลักฐาน</button></nav>
+<div id="authGate" class="auth-gate" hidden><form id="loginForm" class="auth-card"><div class="brand-mark">I</div><h1>เข้าสู่ระบบ IRIS</h1><p>ยืนยันตัวตนก่อนเข้าถึง Core, Runtime, งาน และ Evidence</p><div class="field"><label for="loginPassword">รหัสผ่าน</label><input id="loginPassword" type="password" autocomplete="current-password" required minlength="12"></div><div id="loginError" class="auth-error" role="alert"></div><button class="btn" type="submit" style="width:100%">เข้าสู่ระบบ</button></form></div>
+<div id="toast" hidden class="toast" role="status" aria-live="polite"></div>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id);const state={capabilities:null,evidence:[],health:null,currentView:'overview',authenticated:false};
+const titles={overview:'ภาพรวมระบบ',tasks:'จัดการงาน',awpic:'AWPIC · แบ่งงาน AI',capabilities:'ความสามารถ',evidence:'หลักฐานและประวัติ'};
+let toastTimer;
+function toast(message,error=false){const el=$('toast');el.textContent=message;el.className='toast'+(error?' error':'');el.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,3600)}
+async function api(path,options={}){
+ if(!['http:','https:'].includes(location.protocol))throw new Error('เปิดหน้านี้ผ่าน URL ของ IRIS Backend (HTTP/HTTPS) ไม่ใช่ไฟล์ HTML โดยตรง');
+ const response=await fetch(path,{...options,headers:{'Accept':'application/json','Content-Type':'application/json',...(options.headers||{})},credentials:'same-origin',cache:'no-store'});
+ const raw=await response.text();let data;
+ try{data=raw?JSON.parse(raw):null}catch{throw new Error('API '+path+' ตอบ HTTP '+response.status+' แต่ไม่ใช่ JSON; ตรวจสอบ URL และ Backend')}
+ if(!response.ok)throw new Error((typeof data==='string'?data:data?.detail?JSON.stringify(data.detail):raw)||('HTTP '+response.status));
+ if(data===null||typeof data!=='object'||Array.isArray(data))throw new Error('API '+path+' ไม่คืน JSON object ที่คาดไว้');
+ return data;
+}
+function showView(name){if(!titles[name])return;state.currentView=name;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+name));document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===name));$('topTitle').textContent=titles[name];history.replaceState(null,'','#'+name);if(state.authenticated){if(name==='capabilities')loadCapabilities();if(name==='evidence')loadEvidence();if(name==='awpic')loadAWPIC();}}
+function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function count(items){return Array.isArray(items)?items.length:0}
+function setTag(id,label,kind=''){const el=$(id);el.textContent=label;el.className='tag'+(kind?' '+kind:'')}
+async function checkHealth(){try{const h=await api('/health');state.health=h;$('healthText').textContent='เชื่อมต่อแล้ว';$('healthDot').className='dot good';$('apiMetric').textContent='ONLINE';$('apiNote').textContent=`${h.service||'IRIS'} · v${h.version||'unknown'}`;setTag('apiTag','ONLINE','good');setTag('serviceState','ONLINE','good');return true}catch(e){$('healthText').textContent='API ไม่พร้อม';$('healthDot').className='dot bad';$('apiMetric').textContent='OFFLINE';$('apiNote').textContent=e.message;setTag('apiTag','OFFLINE','bad');setTag('serviceState','OFFLINE','bad');setTag('coreState','UNKNOWN','warn');setTag('runtimeState','UNKNOWN','warn');return false}}
+async function loadCapabilities(){try{const data=await api('/v1/capabilities');state.capabilities=data;const skills=data.skills||[],tools=data.tools||[],handlers=data.runtime_handlers||[];$('skillCount').textContent=count(skills);$('toolCount').textContent=count(tools);$('coreState').textContent='AVAILABLE';$('coreState').className='tag good';$('runtimeState').textContent=`${handlers.length} HANDLERS`;$('runtimeState').className='tag good';$('skillsList').innerHTML=skills.length?'<div class="list">'+skills.map(s=>`<div class="list-item"><div><strong>${esc(s.name||s.id)}</strong><small>${esc(s.id)} · v${esc(s.version||'—')}</small><small>${esc(s.description||'')}</small></div><span class="tag">SKILL</span></div>`).join('')+'</div>':'<div class="empty">ยังไม่มี Skill</div>';$('toolsList').innerHTML=tools.length?'<div class="list">'+tools.map(t=>{const adapter=t.adapter||{};const ready=t.capability_status==='CALLABLE';const missing=(t.missing_configuration||[]).join(', ');return `<div class="list-item"><div><strong>${esc(t.name||t.id)}</strong><small>${esc(t.id)} · ${esc((t.permissions||[]).join(', ')||'no permission listed')}</small><small>Adapter: ${esc(adapter.adapter_type||'unknown')} · ${esc(adapter.binding_status||t.handler_status||'UNKNOWN')}</small><small>Configuration: ${esc(t.configuration_status||'UNKNOWN')}${missing?' · missing: '+esc(missing):''}</small></div><span class="tag ${ready?'good':'warn'}">${esc(t.capability_status||'UNKNOWN')}</span></div>`}).join('')+'</div>':'<div class="empty">ยังไม่มี Tool</div>';$('handlersList').innerHTML=handlers.length?'<div class="actions">'+handlers.map(h=>`<span class="tag good">${esc(h)}</span>`).join('')+'</div>':'<div class="empty">ไม่พบ Runtime handler</div>';const readiness=data.integration_readiness||{};$('integrationList').innerHTML=Object.entries(readiness).map(([name,status])=>`<span class="tag ${String(status).includes('IMPLEMENTED')||status==='READY'?'good':'warn'}">${esc(name)}: ${esc(status)}</span>`).join('');
+const select=$('skillSelect'),previous=select.value;select.innerHTML=skills.map(s=>`<option value="${esc(s.id)}">${esc(s.name||s.id)} (${esc(s.id)})</option>`).join('');if(skills.some(s=>s.id===previous))select.value=previous;updateSkillDescription();updateTerminalAvailability();
+}catch(e){$('skillsList').textContent=e.message;$('toolsList').textContent=e.message;$('handlersList').textContent=e.message;$('integrationList').textContent=e.message;setTag('coreState','ERROR','bad');toast('โหลด Capability ไม่สำเร็จ: '+e.message,true)}}
+function updateSkillDescription(){const s=(state.capabilities?.skills||[]).find(x=>x.id===$('skillSelect').value);$('skillDescription').textContent=s?(s.description||'ไม่มีคำอธิบาย'):'ไม่พบรายละเอียด Skill'}
+async function loadEvidence(){try{const data=await api('/v1/evidence');state.evidence=data.items||[];$('evidenceCount').textContent=state.evidence.length;renderEvidence();renderTaskLog()}catch(e){$('evidenceRows').innerHTML=`<tr><td colspan="5">${esc(e.message)}</td></tr>`;$('recentEvidence').textContent=e.message;toast('โหลด Evidence ไม่สำเร็จ: '+e.message,true)}}
+function renderEvidence(){const rows=[...state.evidence].reverse();$('evidenceRows').innerHTML=rows.length?rows.map(e=>`<tr><td>${esc(e.created_at||'—')}</td><td>${esc(e.record_type||'—')}</td><td>${esc(e.task_id||'—')}</td><td>${esc(e.event_type||e.status||'—')}</td><td><code>${esc(e.evidence_id||e.event_id||'—')}</code></td></tr>`).join(''):'<tr><td colspan="5" class="muted">ยังไม่มีหลักฐาน</td></tr>';$('recentEvidence').innerHTML=rows.length?'<div class="list">'+rows.slice(0,5).map(e=>`<div class="list-item"><div><strong>${esc(e.event_type||e.record_type||'Evidence')}</strong><small>${esc(e.task_id||'No task ID')} · ${esc(e.created_at||'')}</small></div><span class="tag">${esc(e.status||'RECORDED')}</span></div>`).join('')+'</div>':'<div class="empty">ยังไม่มีหลักฐาน</div>'}
+async function runTask(){const button=$('runTaskBtn');button.disabled=true;setTag('taskResultTag','RUNNING','warn');$('taskResult').textContent='กำลังส่งงานผ่าน Core Controller…';try{const payload=JSON.parse($('taskPayload').value);if(!payload||Array.isArray(payload)||typeof payload!=='object')throw new Error('Input ต้องเป็น JSON object');const requested_permissions=$('taskPermissions').value.split(',').map(x=>x.trim()).filter(Boolean);const result=await api('/v1/tasks',{method:'POST',body:JSON.stringify({skill_id:$('skillSelect').value,input:payload,requested_permissions})});$('taskResult').textContent=JSON.stringify(result,null,2);setTag('taskResultTag',result.status||'RETURNED',result.status==='succeeded'?'good':'warn');toast('ส่งงานสำเร็จ · '+(result.task_id||''));await loadEvidence();renderTaskLog(result.task_id)}catch(e){$('taskResult').textContent=e.message;setTag('taskResultTag','FAILED','bad');toast('ส่งงานไม่สำเร็จ: '+e.message,true)}finally{button.disabled=false}}
+function renderTaskLog(preferredId){
+  const records=state.evidence||[];
+  const ids=[...new Set(records.map(row=>row.task_id).filter(Boolean))].reverse();
+  const select=$('taskLogSelect');
+  const selected=preferredId||select.value||ids[0]||'';
+  select.replaceChildren();
+  for(const id of ids){const option=document.createElement('option');option.value=id;option.textContent=id;select.append(option)}
+  if(ids.includes(selected))select.value=selected;
+  if(!ids.length){const option=document.createElement('option');option.value='';option.textContent='ยังไม่มีงาน';select.append(option);$('taskLog').textContent='ยังไม่มีล็อกงาน';return}
+  const rows=records.filter(row=>row.task_id===select.value);
+  $('taskLog').textContent=rows.map(row=>{
+    const heading=`${row.created_at||'เวลาไม่ทราบ'}  ${row.event_type||row.record_type||'record'}  ${row.status||''}`;
+    const detail=row.record_type==='task_result'?{tool_id:row.tool_id,output:row.output,evidence_id:row.evidence_id}:
+      row.record_type==='task_failure'?{error_code:row.error_code,error_message:row.error_message,evidence_id:row.evidence_id}:
+      {details:row.details,evidence_id:row.evidence_id};
+    return heading+'\n'+JSON.stringify(detail,null,2);
+  }).join('\n\n')||'ไม่พบล็อกของงานนี้';
+}
+async function reloadTaskLog(){try{const data=await api('/v1/evidence');state.evidence=data.items||[];renderEvidence();renderTaskLog()}catch(error){$('taskLog').textContent='อ่านล็อกไม่ได้: '+error.message}}
+function updateTerminalAvailability(){
+  const tool=(state.capabilities?.tools||[]).find(item=>item.id==='command_exec');
+  const ready=tool?.capability_status==='CALLABLE';
+  $('terminalRun').disabled=!ready;
+  setTag('terminalState',ready?'READY':tool?.capability_status||'UNAVAILABLE',ready?'good':'warn');
+  if(!ready)$('terminalOutput').textContent=tool?.missing_configuration?.length?'ต้องตั้งค่า '+tool.missing_configuration.join(', ')+' บนเซิร์ฟเวอร์':'เครื่องมือ command_exec ยังไม่พร้อม';
+}
+async function runTerminal(event){
+  event.preventDefault();
+  const button=$('terminalRun');button.disabled=true;
+  const screen=$('terminalOutput');screen.textContent='กำลังรันคำสั่งผ่าน Core…';
+  try{
+    const executable=$('terminalExecutable').value.trim();
+    const args=JSON.parse($('terminalArgs').value||'[]');
+    if(!Array.isArray(args)||!args.every(item=>typeof item==='string'))throw new Error('Arguments ต้องเป็น JSON array ของข้อความ');
+    const result=await api('/v1/tasks',{method:'POST',body:JSON.stringify({skill_id:'run_command',input:{executable,args},requested_permissions:[]})});
+    const output=result.output||{};
+    screen.textContent=`$ ${[executable,...args].join(' ')}\n${output.stdout||''}${output.stderr?'\n[stderr]\n'+output.stderr:''}\n[exit ${output.returncode===null?'timeout':output.returncode}]\nTask ${result.task_id} · Evidence ${result.evidence_id}`;
+    await reloadTaskLog();renderTaskLog(result.task_id);
+  }catch(error){screen.textContent='คำสั่งล้มเหลว: '+error.message;await reloadTaskLog()}
+  finally{updateTerminalAvailability()}
+}
+function lines(id){return $(id).value.split('\n').map(x=>x.trim()).filter(Boolean)}
+async function loadAWPIC(){try{const data=await api('/v1/awpic/packages');const items=data.items||[];$('wpList').innerHTML=items.length?items.map(p=>`<div class="card" style="margin:10px 0;padding:14px"><div class="card-head"><div><strong>${esc(p.title)}</strong><div class="helper">${esc(p.work_package_id)} · ${esc(p.recipient.identity)} · rev ${p.revision}</div></div><span class="tag ${p.status==='ASSIGNED'?'warn':'good'}">${esc(p.status)}</span></div><p class="muted" style="font-size:12px">${esc(p.goal)}</p><div class="helper">Dispatch: ${esc(p.dispatch_status)} · Checklist: ${p.checklist.filter(x=>x.status==='COMPLETED').length}/${p.checklist.length}</div><div class="list">${p.checklist.map(c=>`<label class="list-item" style="justify-content:flex-start"><input type="checkbox" data-wp="${esc(p.work_package_id)}" data-item="${esc(c.checklist_item_id)}" ${c.status==='COMPLETED'?'checked':''}><span><strong>${esc(c.label)}</strong><small>${esc(c.status)}</small></span></label>`).join('')}</div><details><summary class="helper">ดูคำสั่งและเกณฑ์ตรวจรับ</summary><pre class="output">${esc(p.instructions)}\n\nผลลัพธ์:\n${esc((p.expected_outputs||[]).join('\n'))}\n\nเกณฑ์ตรวจรับ:\n${esc((p.acceptance_criteria||[]).join('\n'))}</pre></details><div class="helper">Created ${esc(p.created_at)} · Updated ${esc(p.updated_at)}</div></div>`).join(''):'<div class="empty">ยังไม่มี Work Package</div>';}catch(e){$('wpList').textContent=e.message;toast('โหลด AWPIC ไม่สำเร็จ: '+e.message,true)}}
+async function createAWPIC(event){event.preventDefault();const button=$('createWpBtn');button.disabled=true;try{const payload={title:$('wpTitle').value.trim(),goal:$('wpGoal').value.trim(),recipient:$('wpRecipient').value.trim(),instructions:$('wpInstructions').value.trim(),scope:$('wpScope').value,exclusions:$('wpExclusions').value,expected_outputs:lines('wpOutputs'),acceptance_criteria:lines('wpAcceptance'),checklist:lines('wpChecklist')};const result=await api('/v1/awpic/packages',{method:'POST',body:JSON.stringify(payload)});toast('สร้าง Work Package แล้ว · '+result.work_package_id);$('awpicForm').reset();await loadAWPIC();await loadEvidence()}catch(e){toast('สร้าง Work Package ไม่สำเร็จ: '+e.message,true)}finally{button.disabled=false}}
+async function updateWPChecklist(input){try{await api(`/v1/awpic/packages/${encodeURIComponent(input.dataset.wp)}/checklist/${encodeURIComponent(input.dataset.item)}`,{method:'PATCH',body:JSON.stringify({completed:input.checked})});await loadAWPIC();await loadEvidence()}catch(e){input.checked=!input.checked;toast('บันทึก Checklist ไม่สำเร็จ: '+e.message,true)}}
+async function refreshAll(){const online=await checkHealth();if(online){await loadCapabilities();await loadEvidence();await loadAWPIC()}}
+function showLocked(){state.authenticated=false;document.querySelector('.shell').hidden=true;document.querySelector('.mobile-nav').hidden=true;$('authGate').hidden=false;$('terminalRun').disabled=true}
+async function checkSession(){
+ showLocked();
+ try{
+  const data=await api('/auth/session');
+  if(data.authenticated===true){state.authenticated=true;$('loginError').textContent='';$('authGate').hidden=true;document.querySelector('.shell').hidden=false;document.querySelector('.mobile-nav').hidden=false;await refreshAll();return true}
+  if(data.configured===false)$('loginError').textContent='ผู้ดูแลระบบต้องตั้งค่า IRIS_AUTH_PASSWORD และ IRIS_AUTH_SECRET ก่อนเปิดใช้งาน';
+  return false;
+ }catch(e){$('loginError').textContent=e.message;return false}
+}
+$('loginForm').addEventListener('submit',async event=>{
+ event.preventDefault();$('loginError').textContent='';
+ try{await api('/auth/login',{method:'POST',body:JSON.stringify({password:$('loginPassword').value})});$('loginPassword').value='';
+  if(!await checkSession()&&!$('loginError').textContent)$('loginError').textContent='Backend ยังไม่ยืนยันเซสชัน กรุณาตรวจการตั้งค่า Login';
+ }catch(e){showLocked();$('loginError').textContent=e.message}
+});
+$('logoutBtn').addEventListener('click',async()=>{try{await api('/auth/logout',{method:'POST'});showLocked();toast('ออกจากระบบแล้ว')}catch(e){toast(e.message,true)}});
+document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.view)));document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showView(b.dataset.go)));$('refreshBtn').addEventListener('click',refreshAll);$('menuRefresh').addEventListener('click',refreshAll);$('runTaskBtn').addEventListener('click',runTask);$('terminalForm').addEventListener('submit',runTerminal);$('reloadTaskLog').addEventListener('click',reloadTaskLog);$('taskLogSelect').addEventListener('change',()=>renderTaskLog());$('clearTaskBtn').addEventListener('click',()=>{$('taskResult').textContent='ยังไม่มีการส่งงาน';setTag('taskResultTag','WAITING')});$('reloadCapabilities').addEventListener('click',loadCapabilities);$('reloadEvidence').addEventListener('click',loadEvidence);$('skillSelect').addEventListener('change',updateSkillDescription);$('awpicForm').addEventListener('submit',createAWPIC);$('reloadWp').addEventListener('click',loadAWPIC);$('wpList').addEventListener('change',event=>{if(event.target.matches('input[data-wp]'))updateWPChecklist(event.target)});window.addEventListener('hashchange',()=>showView(location.hash.slice(1)||'overview'));
+showLocked();if(location.hash)showView(location.hash.slice(1));checkSession();
+if('serviceWorker' in navigator && location.protocol!=='file:'){window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}
+})();
+</script>
+</body>
+</html>

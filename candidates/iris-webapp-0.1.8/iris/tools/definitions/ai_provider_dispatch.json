@@ -1,0 +1,15 @@
+{
+  "id": "ai_provider_dispatch",
+  "name": "OpenAI Responses provider adapter",
+  "version": "0.1.0",
+  "description": "Sends an explicitly authorized prompt to the configured OpenAI Responses API and records the normalized response artifact.",
+  "permissions": [
+    "dispatch_ai"
+  ],
+  "requires_env": [
+    "IRIS_OPENAI_API_KEY",
+    "IRIS_OPENAI_MODEL"
+  ],
+  "runtime_handler": "iris.providers.openai_responses:OpenAIResponsesToolAdapter",
+  "external_dependency": "remote_provider"
+}

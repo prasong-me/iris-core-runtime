@@ -1,0 +1,8 @@
+{
+  "id": "echo",
+  "name": "Echo tool",
+  "version": "0.1.0",
+  "description": "Returns a message and writes it into the task workspace.",
+  "permissions": ["execute"],
+  "runtime_handler": "iris.tools.handlers:echo"
+}

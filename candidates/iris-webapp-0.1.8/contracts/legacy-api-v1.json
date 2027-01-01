@@ -1,0 +1,12 @@
+{
+  "contract_id": "iris.legacy.http.v1",
+  "status": "preserved",
+  "endpoints": {
+    "health": {"method": "GET", "path": "/health"},
+    "capabilities": {"method": "GET", "path": "/v1/capabilities"},
+    "create_task": {"method": "POST", "path": "/v1/tasks", "request": {"skill_id": "string", "input": "object", "requested_permissions": "string[]"}, "response": {"task_id": "string", "status": "string", "skill_id": "string", "tool_id": "string", "output": "object", "evidence_id": "string|null", "error": "string|null"}},
+    "evidence": {"method": "GET", "path": "/v1/evidence"}
+  },
+  "controller_entrypoint": "CoreController.run_task",
+  "compatibility_rule": "No duplicate controller or execution path"
+}
